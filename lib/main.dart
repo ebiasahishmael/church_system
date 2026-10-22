@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
-import 'app.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-void main() {
+import 'app.dart';
+import 'core/constants/supabase_config.dart';
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(
+    url: SupabaseConfig.projectUrl,
+    publishableKey: SupabaseConfig.publishableKey,
+  );
   runApp(const MiracleMannaApp());
 }

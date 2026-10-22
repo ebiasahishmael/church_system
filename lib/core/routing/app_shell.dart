@@ -21,8 +21,6 @@ class _AppShellState extends State<AppShell> {
   List<Widget> get _pages => [
     HomePage(
       onOpenEvents: () => _onItemTapped(1),
-      onOpenGiving: () => _onItemTapped(2),
-      onOpenCheckIn: () => _onItemTapped(3),
       onOpenProfile: () => _onItemTapped(4),
     ),
     const EventsPage(),

@@ -98,9 +98,10 @@ class _AdminSidebar extends StatelessWidget {
                 padding: EdgeInsets.symmetric(horizontal: 22),
                 child: Row(
                   children: [
-                    CircleAvatar(
-                      backgroundColor: AppColors.primaryBlue,
-                      child: Icon(Icons.church_outlined, color: Colors.white),
+                    Image(
+                      image: AssetImage('assets/images/Miracle-Manna-Icon.png'),
+                      width: 30,
+                      height: 30,
                     ),
                     SizedBox(width: 12),
                     Expanded(
@@ -557,7 +558,7 @@ class _ManagementPlaceholder extends StatelessWidget {
               const SizedBox(height: 16),
               Text(title, style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 8),
-              const Text('This management section will be built next.'),
+              const Text(' Management section will be built here.'),
             ],
           ),
         ),

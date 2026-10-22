@@ -176,7 +176,7 @@ class _EventsPageState extends State<EventsPage> {
       'December',
     ];
 
-    return '${weekdays[date.weekday - 1]}, ${months[date.month - 1]} ${date.day}';
+    return '${weekdays[date.weekday % 7]}, ${months[date.month - 1]} ${date.day}';
   }
 }
 

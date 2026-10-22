@@ -1,29 +1,34 @@
 import 'package:flutter/material.dart';
-
+import '../../../../shared/widgets/teaching_carousel.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/daily_verse_card.dart';
+import '../../../teachings/presentation/pages/teachings_page.dart';
+import '../../../communications/presentation/pages/announcements_page.dart';
+
+import '../../../../shared/widgets/announcement_preview_grid.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({
     super.key,
     required this.onOpenEvents,
-    required this.onOpenGiving,
-    required this.onOpenCheckIn,
     required this.onOpenProfile,
   });
 
   final VoidCallback onOpenEvents;
-  final VoidCallback onOpenGiving;
-  final VoidCallback onOpenCheckIn;
   final VoidCallback onOpenProfile;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.church_outlined),
+            Image.asset(
+              'assets/images/Miracle-Manna-Icon.png',
+              width: 30,
+              height: 30,
+            ),
             SizedBox(width: 8),
             Text(
               'Miracle Manna',
@@ -69,25 +74,38 @@ class HomePage extends StatelessWidget {
             style: TextStyle(color: AppColors.mutedText, fontSize: 16),
           ),
           const SizedBox(height: 24),
-          _CheckInCard(onCheckIn: onOpenCheckIn),
+          const DailyVerseCard(),
           const SizedBox(height: 28),
+          _SectionHeader(
+            title: 'Teachings & Preachings',
+            actionLabel: 'See all',
+            onActionPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (context) => const TeachingsPage()),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          const TeachingCarousel(),
+          const SizedBox(height: 24),
           _SectionHeader(
             title: 'Announcements',
             actionLabel: 'View all',
-            onActionPressed: () {},
+            onActionPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => const AnnouncementsPage(),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 12),
-          const _AnnouncementCard(
-            icon: Icons.campaign_outlined,
-            title: 'Midweek Prayer Meeting',
-            message: 'Join us this Wednesday at 6:00 PM.',
-            color: AppColors.primaryBlue,
-          ),
-          const _AnnouncementCard(
-            icon: Icons.volunteer_activism_outlined,
-            title: 'Special Thanksgiving Offering',
-            message: 'Please prepare your thanksgiving offering.',
-            color: AppColors.crossRed,
+          AnnouncementPreviewGrid(
+            onOpenAll: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const AnnouncementsPage()),
+              );
+            },
           ),
           const SizedBox(height: 24),
           _SectionHeader(
@@ -96,39 +114,41 @@ class HomePage extends StatelessWidget {
             onActionPressed: onOpenEvents,
           ),
           const SizedBox(height: 12),
-          const _EventPreviewCard(
+          _EventPreviewCard(
             day: '07',
             month: 'SEP',
             title: 'Sunday Worship Service',
             time: '7:00 AM',
             location: 'Kumasi Branch',
+            onTap: onOpenEvents,
           ),
-          const _EventPreviewCard(
+          _EventPreviewCard(
             day: '10',
             month: 'SEP',
             title: 'Midweek Prayer Meeting',
             time: '6:00 PM',
             location: 'Kumasi Branch',
+            onTap: onOpenEvents,
           ),
-          const SizedBox(height: 24),
-          Card(
-            child: ListTile(
-              contentPadding: const EdgeInsets.all(16),
-              leading: const CircleAvatar(
-                backgroundColor: Color(0xFFFFF8C9),
-                child: Icon(
-                  Icons.volunteer_activism_outlined,
-                  color: AppColors.darkText,
-                ),
-              ),
-              title: const Text('Support the church'),
-              subtitle: const Text(
-                'Give tithe, offering, or a special contribution.',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: onOpenGiving,
-            ),
-          ),
+          // const SizedBox(height: 24),
+          // Card(
+          //   child: ListTile(
+          //     contentPadding: const EdgeInsets.all(16),
+          //     leading: const CircleAvatar(
+          //       backgroundColor: Color(0xFFFFF8C9),
+          //       child: Icon(
+          //         Icons.volunteer_activism_outlined,
+          //         color: AppColors.darkText,
+          //       ),
+          //     ),
+          //     title: const Text('Support the church'),
+          //     subtitle: const Text(
+          //       'Give tithe, offering, or a special contribution.',
+          //     ),
+          //     trailing: const Icon(Icons.chevron_right),
+          //     onTap: onOpenGiving,
+          //   ),
+          // ),
         ],
       ),
     );
@@ -242,6 +262,7 @@ class _EventPreviewCard extends StatelessWidget {
     required this.title,
     required this.time,
     required this.location,
+    required this.onTap,
   });
 
   final String day;
@@ -249,6 +270,7 @@ class _EventPreviewCard extends StatelessWidget {
   final String title;
   final String time;
   final String location;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -256,38 +278,43 @@ class _EventPreviewCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       child: ListTile(
         contentPadding: const EdgeInsets.all(16),
-        leading: Container(
-          width: 52,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: const Color(0xFFE4F4FB),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            children: [
-              Text(
-                day,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primaryBlue,
-                ),
+        leading: SizedBox(
+          width: 48,
+          height: 48,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xFFE4F4FB),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    day,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primaryBlue,
+                    ),
+                  ),
+                  Text(
+                    month,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primaryBlue,
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                month,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primaryBlue,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
         title: Text(title),
         subtitle: Text('$time • $location'),
         trailing: const Icon(Icons.chevron_right),
-        //onTap: () => onOpenEvents,
+        onTap: () => onTap(),
       ),
     );
   }

@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import 'qr_scanner_page.dart';
+import '../../../profile/data/profile_completion_service.dart';
+import '../../../profile/presentation/pages/profile_setup_page.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'attendance_history_page.dart';
 
 class AttendancePage extends StatefulWidget {
   const AttendancePage({super.key});
@@ -43,14 +47,81 @@ class _AttendancePageState extends State<AttendancePage> {
       return;
     }
 
-    setState(() {
-      isCheckedIn = true;
-      checkedInBranch = branchName;
-    });
+    try {
+      final branchCode = scannedCode.toLowerCase().split('/').last;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Attendance recorded for $branchName.')),
-    );
+      final response = await Supabase.instance.client.rpc(
+        'record_qr_attendance',
+        params: {'p_branch_code': branchCode},
+      );
+
+      final result = Map<String, dynamic>.from(response as Map);
+
+      if (result['success'] != true) {
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result['message'] as String? ?? 'We could not record attendance.',
+            ),
+          ),
+        );
+        return;
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        isCheckedIn = true;
+        checkedInBranch = branchName;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result['message'] as String? ??
+                'Attendance recorded for $branchName.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('We could not record attendance. Please try again.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _checkProfileBeforeScanning() async {
+    try {
+      final profile = await ProfileCompletionService.loadMyProfile();
+
+      if (!ProfileCompletionService.isComplete(profile)) {
+        if (!mounted) return;
+
+        final completed = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) =>
+                ProfileSetupPage(profile: profile, allowSkip: false),
+          ),
+        );
+
+        if (completed != true) return;
+      }
+      await _scanAttendanceCode();
+    } catch (_) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('We could not check your profile. Please try again.'),
+        ),
+      );
+    }
   }
 
   @override
@@ -104,10 +175,25 @@ class _AttendancePageState extends State<AttendancePage> {
                     style: TextStyle(color: AppColors.mutedText),
                   ),
                   const SizedBox(height: 20),
-                  FilledButton.icon(
-                    onPressed: _scanAttendanceCode,
-                    icon: const Icon(Icons.qr_code_scanner),
-                    label: const Text('Scan branch QR code'),
+                  Column(
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _checkProfileBeforeScanning,
+                        icon: const Icon(Icons.qr_code_scanner),
+                        label: const Text('Scan branch QR code'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const AttendanceHistoryPage(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.history_outlined),
+                        label: const Text('View attendance history'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -129,7 +215,9 @@ class _AttendancePageState extends State<AttendancePage> {
                 ),
               ),
             ),
-          const SizedBox(height: 20),
+
+          const SizedBox(height: 18),
+
           const Card(
             child: ListTile(
               contentPadding: EdgeInsets.all(16),
@@ -146,6 +234,7 @@ class _AttendancePageState extends State<AttendancePage> {
               ),
             ),
           ),
+          SizedBox(height: 18.0),
         ],
       ),
     );

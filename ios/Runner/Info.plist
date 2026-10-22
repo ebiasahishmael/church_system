@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Miracle Manna Church uses the camera to scan attendance QR codes.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -66,7 +68,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>NSCameraUsageDescription</key>
-	<string>Miracle Manna Church uses the camera to scan attendance QR codes.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Miracle Manna Church uses your photo library so you can choose a profile picture.</string>
 </dict>
 </plist>
