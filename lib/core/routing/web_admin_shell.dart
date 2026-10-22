@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_colors.dart';
 import '../../features/attendance/presentation/pages/admin_attendance_page.dart';
+import '../../features/attendance/presentation/pages/service_sessions_page.dart';
 
 class WebAdminShell extends StatefulWidget {
   const WebAdminShell({super.key});
@@ -18,6 +19,7 @@ class _WebAdminShellState extends State<WebAdminShell> {
     _AdminNavigationItem('Members', Icons.people_outline),
     _AdminNavigationItem('Branches', Icons.account_tree_outlined),
     _AdminNavigationItem('Attendance', Icons.fact_check_outlined),
+    _AdminNavigationItem('Service sessions', Icons.schedule_outlined),
     _AdminNavigationItem(
       'Giving & Finance',
       Icons.account_balance_wallet_outlined,
@@ -58,6 +60,8 @@ class _WebAdminShellState extends State<WebAdminShell> {
                         ? const _DashboardContent()
                         : selectedIndex == 3
                         ? const AdminAttendancePage()
+                        : selectedIndex == 4
+                        ? const ServiceSessionsPage()
                         : _ManagementPlaceholder(
                             title: selectedItem.label,
                             icon: selectedItem.icon,
