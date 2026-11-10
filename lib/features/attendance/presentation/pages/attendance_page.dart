@@ -6,6 +6,7 @@ import '../../../profile/data/profile_completion_service.dart';
 import '../../../profile/presentation/pages/profile_setup_page.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'attendance_history_page.dart';
+import '../../../../shared/widgets/member_page_background.dart';
 
 class AttendancePage extends StatefulWidget {
   const AttendancePage({super.key});
@@ -126,116 +127,227 @@ class _AttendancePageState extends State<AttendancePage> {
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final horizontalPadding = width > 640 ? (width - 600) / 2 : 20.0;
+
     return Scaffold(
+      backgroundColor: const Color(0xFFEAF6FB),
       appBar: AppBar(
-        title: const Text(
-          'Check in',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+        title: const Text('Check-in'),
+        backgroundColor: const Color(0xFFEAF6FB),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          const Text(
-            'Service attendance',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+      body: MemberPageBackground(
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            12,
+            horizontalPadding,
+            100,
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'Scan the QR code displayed at your church branch.',
-            style: TextStyle(color: AppColors.mutedText),
-          ),
-          const SizedBox(height: 28),
-          Card(
-            child: Padding(
+          children: [
+            const Text(
+              'Check in for service',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.6,
+                color: AppColors.darkText,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Scan the QR code displayed at your church branch.',
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.5,
+                color: AppColors.mutedText,
+              ),
+            ),
+            const SizedBox(height: 26),
+
+            Container(
               padding: const EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    radius: 38,
-                    backgroundColor: AppColors.primaryBlue.withValues(
-                      alpha: 0.14,
-                    ),
-                    child: const Icon(
-                      Icons.qr_code_scanner,
-                      size: 42,
-                      color: AppColors.primaryBlue,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Ready to check in?',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Your account details will be used automatically. '
-                    'You do not need to enter your name again.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.mutedText),
-                  ),
-                  const SizedBox(height: 20),
-                  Column(
-                    children: [
-                      FilledButton.icon(
-                        onPressed: _checkProfileBeforeScanning,
-                        icon: const Icon(Icons.qr_code_scanner),
-                        label: const Text('Scan branch QR code'),
-                      ),
-                      TextButton.icon(
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const AttendanceHistoryPage(),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.history_outlined),
-                        label: const Text('View attendance history'),
-                      ),
-                    ],
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(26),
+                border: Border.all(color: const Color(0xFFE4EDF2)),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF153343).withValues(alpha: 0.035),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
                   ),
                 ],
               ),
+              child: Column(
+                children: [
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFF1F8FC),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Container(
+                      width: 80,
+                      height: 80,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE0F2F9),
+                        borderRadius: BorderRadius.circular(26),
+                      ),
+                      child: const Icon(
+                        Icons.qr_code_scanner_rounded,
+                        size: 42,
+                        color: AppColors.primaryBlue,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Ready when you are',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      color: AppColors.darkText,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Your profile details are used automatically. '
+                    'Scan once for each service you attend.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.5,
+                      color: AppColors.mutedText,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _checkProfileBeforeScanning,
+                      icon: const Icon(Icons.qr_code_scanner, size: 20),
+                      label: const Text('Scan church QR code'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 20),
-          if (isCheckedIn)
-            Card(
-              color: const Color(0xFFE7F7EC),
+
+            if (isCheckedIn) ...[
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFECF8F1),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFFD5EDDF)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.check_circle_rounded,
+                      color: Color(0xFF299862),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Attendance recorded',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF226E4A),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'You checked in at '
+                            '${checkedInBranch ?? 'your church branch'}.',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF42765A),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 20),
+            Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
               child: ListTile(
-                contentPadding: const EdgeInsets.all(16),
-                leading: const CircleAvatar(
-                  backgroundColor: Color(0xFF48B964),
-                  child: Icon(Icons.check, color: Colors.white),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 8,
                 ),
-                title: const Text('Attendance recorded'),
-                subtitle: Text(
-                  'You checked in successfully at $checkedInBranch.',
+                leading: const Icon(
+                  Icons.history_rounded,
+                  color: AppColors.primaryBlue,
                 ),
+                title: const Text(
+                  'My attendance',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  'View your recorded check-ins',
+                  style: TextStyle(fontSize: 12, color: AppColors.mutedText),
+                ),
+                trailing: const Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 18,
+                  color: AppColors.mutedText,
+                ),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const AttendanceHistoryPage(),
+                    ),
+                  );
+                },
               ),
             ),
 
-          const SizedBox(height: 18),
-
-          const Card(
-            child: ListTile(
-              contentPadding: EdgeInsets.all(16),
-              leading: CircleAvatar(
-                backgroundColor: Color(0xFFFFF8C9),
-                child: Icon(
-                  Icons.support_agent_outlined,
-                  color: AppColors.darkText,
+            const SizedBox(height: 24),
+            const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.help_outline_rounded,
+                  size: 18,
+                  color: AppColors.mutedText,
                 ),
-              ),
-              title: Text('Having trouble checking in?'),
-              subtitle: Text(
-                'Please ask an usher or administrator for manual check-in.',
-              ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Having trouble scanning? Please speak to an usher '
+                    'or administrator for help.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: AppColors.mutedText,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          SizedBox(height: 18.0),
-        ],
+          ],
+        ),
       ),
     );
   }

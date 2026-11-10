@@ -1,48 +1,75 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/models/bible_verse.dart';
 
 class DailyVerseService {
-  static const _references = [
-    'Matthew 11:28',
-    'Psalm 23:1',
-    'Isaiah 41:10',
-    'Jeremiah 29:11',
-    'Philippians 4:13',
-    'Romans 8:28',
-    'Psalm 46:1',
-    'Proverbs 3:5-6',
-    'John 3:16',
-    'Joshua 1:9',
-    'Psalm 121:1-2',
-    'Lamentations 3:22-23',
-  ];
+  static String? _cachedDate;
+  static BibleVerse? _cachedVerse;
 
   Future<BibleVerse> fetchTodayVerse() async {
-    final today = DateTime.now();
-    final startDate = DateTime(2026, 1, 1);
-    final dayNumber = today.difference(startDate).inDays.abs();
+    final today = DateTime.now().toUtc().toIso8601String().split('T').first;
 
-    final reference = _references[dayNumber % _references.length];
-
-    final url = Uri.https('bible-api.com', '/$reference', {
-      'translation': 'web',
-    });
-
-    final response = await http.get(url).timeout(const Duration(seconds: 10));
-
-    if (response.statusCode != 200) {
-      throw Exception('Could not load today’s verse.');
+    if (_cachedDate == today && _cachedVerse != null) {
+      return _cachedVerse!;
     }
 
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-
-    return BibleVerse(
-      reference: data['reference'] as String,
-      text: (data['text'] as String).trim(),
-      translation: 'WEB',
+    final response = await Supabase.instance.client.functions.invoke(
+      'daily-verse',
     );
+
+    final data = Map<String, dynamic>.from(response.data as Map);
+
+    if (response.status != 200 || data['html'] is! String) {
+      throw StateError('Could not load today’s NLT verse.');
+    }
+
+    final document = html_parser.parse(data['html'] as String);
+    final verses = document.querySelectorAll('verse_export');
+
+    if (verses.isEmpty) {
+      throw StateError('The Bible service returned an unexpected response.');
+    }
+
+    final passages = <String>[];
+
+    for (final verse in verses) {
+      // Exclude verse numbers, headings and translator footnotes.
+      final cleaned = verse.clone(true);
+
+      for (final element in cleaned.querySelectorAll(
+        '.vn, .tn, .a-tn, .fn, .a-fn, '
+        '.chapter-number, .subhead, .bk_ch_vs_header',
+      )) {
+        element.remove();
+      }
+
+      // Preserve spacing between paragraphs and poetry lines.
+      for (final paragraph in cleaned.querySelectorAll('p')) {
+        paragraph.append(dom.Text(' '));
+      }
+
+      final text = cleaned.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+      if (text.isNotEmpty) {
+        passages.add(text);
+      }
+    }
+
+    if (passages.isEmpty) {
+      throw StateError('No verse text was returned.');
+    }
+
+    final verse = BibleVerse(
+      reference: data['reference'] as String,
+      text: passages.join(' '),
+      translation: 'NLT',
+    );
+
+    _cachedDate = data['date'] as String;
+    _cachedVerse = verse;
+
+    return verse;
   }
 }

@@ -34,6 +34,8 @@ class _AuthPageState extends State<AuthPage> {
   }
 
   Future<void> _submit() async {
+    if (_isLoading) return;
+    if (!_formKey.currentState!.validate()) return;
     if (!_formKey.currentState!.validate()) return;
 
     if (_isSignUp && !_acceptedTerms) {
@@ -109,15 +111,16 @@ class _AuthPageState extends State<AuthPage> {
           Positioned.fill(
             child: Container(color: Colors.black.withValues(alpha: 0.28)),
           ),
-          Align(
-            alignment: Alignment.bottomCenter,
+          _AuthPosition(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
               child: Container(
                 width: double.infinity,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+                  borderRadius: MediaQuery.sizeOf(context).width >= 700
+                      ? BorderRadius.circular(32)
+                      : const BorderRadius.vertical(top: Radius.circular(32)),
                 ),
                 child: SafeArea(
                   top: false,
@@ -183,6 +186,14 @@ class _AuthPageState extends State<AuthPage> {
                           _label('Password'),
                           _textField(
                             controller: _passwordController,
+                            textInputAction: _isSignUp
+                                ? TextInputAction.next
+                                : TextInputAction.done,
+                            onFieldSubmitted: (_) {
+                              if (!_isSignUp) {
+                                _submit();
+                              }
+                            },
                             hintText: 'Enter your password',
                             icon: Icons.lock_outline,
                             obscureText: _obscurePassword,
@@ -211,6 +222,8 @@ class _AuthPageState extends State<AuthPage> {
                             _label('Confirm password'),
                             _textField(
                               controller: _confirmPasswordController,
+                              textInputAction: TextInputAction.done,
+                              onFieldSubmitted: (_) => _submit(),
                               hintText: 'Confirm your password',
                               icon: Icons.lock_outline,
                               obscureText: _obscureConfirmPassword,
@@ -386,13 +399,18 @@ class _AuthPageState extends State<AuthPage> {
     TextCapitalization textCapitalization = TextCapitalization.none,
     bool obscureText = false,
     Widget? suffixIcon,
+    TextInputAction textInputAction = TextInputAction.next,
+    ValueChanged<String>? onFieldSubmitted,
   }) {
     return TextFormField(
       controller: controller,
       validator: validator,
       keyboardType: keyboardType,
       textCapitalization: textCapitalization,
+      textInputAction: textInputAction,
+      onFieldSubmitted: onFieldSubmitted,
       obscureText: obscureText,
+
       decoration: InputDecoration(
         hintText: hintText,
         prefixIcon: Icon(icon),
@@ -451,6 +469,46 @@ class _SocialButton extends StatelessWidget {
           const SizedBox(width: 7),
           Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
         ],
+      ),
+    );
+  }
+}
+
+class _AuthPosition extends StatelessWidget {
+  const _AuthPosition({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: SafeArea(
+        bottom: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 700;
+            final verticalPadding = isWide ? 32.0 : 0.0;
+
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.symmetric(
+                horizontal: isWide ? 24 : 0,
+                vertical: verticalPadding,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (constraints.maxHeight - verticalPadding * 2)
+                      .clamp(0.0, double.infinity)
+                      .toDouble(),
+                ),
+                child: Align(
+                  alignment: isWide ? Alignment.center : Alignment.bottomCenter,
+                  child: child,
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }

@@ -21,14 +21,40 @@ class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
 
   Future<_SessionData> _loadPage() async {
     final supabase = Supabase.instance.client;
+    final user = supabase.auth.currentUser;
+
+    if (user == null) {
+      throw StateError('Please sign in again.');
+    }
+
+    final profile = await supabase
+        .from('profiles')
+        .select('role, home_branch_id')
+        .eq('id', user.id)
+        .single();
+
+    final isSuperAdmin = profile['role'] == 'super_admin';
+    final branchId = profile['home_branch_id'] as String?;
+
+    if (!isSuperAdmin && branchId == null) {
+      throw StateError('Your account has no assigned branch.');
+    }
+
+    var branchesQuery = supabase.from('branches').select('id, name');
+
+    var sessionsQuery = supabase
+        .from('service_sessions')
+        .select('id, branch_id, title, starts_at, ends_at, branches(name)')
+        .gte('ends_at', DateTime.now().toUtc().toIso8601String());
+
+    if (!isSuperAdmin) {
+      branchesQuery = branchesQuery.eq('id', branchId!);
+      sessionsQuery = sessionsQuery.eq('branch_id', branchId);
+    }
 
     final results = await Future.wait([
-      supabase.from('branches').select('id, name').order('name'),
-      supabase
-          .from('service_sessions')
-          .select('id, title, starts_at, ends_at, branches(name)')
-          .gte('ends_at', DateTime.now().toUtc().toIso8601String())
-          .order('starts_at'),
+      branchesQuery.order('name'),
+      sessionsQuery.order('starts_at'),
     ]);
 
     return _SessionData(
@@ -43,14 +69,64 @@ class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
     });
   }
 
-  Future<void> _openCreateSession(List<Map<String, dynamic>> branches) async {
-    final created = await showDialog<bool>(
+  Future<void> _openCreateSession(
+    List<Map<String, dynamic>> branches, {
+    Map<String, dynamic>? session,
+  }) async {
+    final saved = await showDialog<bool>(
       context: context,
-      builder: (_) => _CreateServiceSessionDialog(branches: branches),
+      builder: (_) =>
+          _CreateServiceSessionDialog(branches: branches, session: session),
     );
 
-    if (created == true) {
+    if (saved == true && mounted) {
       _refresh();
+    }
+  }
+
+  Future<void> _deleteSession(Map<String, dynamic> session) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete service?'),
+        content: Text(
+          'Delete "${session['title']}"? '
+          'Services with recorded attendance cannot be deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await Supabase.instance.client
+          .from('service_sessions')
+          .delete()
+          .eq('id', session['id']);
+
+      if (!mounted) return;
+      _refresh();
+    } catch (error) {
+      if (!mounted) return;
+
+      final message = error is PostgrestException && error.code == '23503'
+          ? 'This service has attendance records and cannot be deleted.'
+          : 'Could not delete the service. Please try again.';
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -228,6 +304,28 @@ class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
                                     fontSize: 12,
                                   ),
                                 ),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    TextButton.icon(
+                                      onPressed: () => _openCreateSession(
+                                        data.branches,
+                                        session: session,
+                                      ),
+                                      icon: const Icon(Icons.edit_outlined),
+                                      label: const Text('Edit'),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: () => _deleteSession(session),
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: Colors.red,
+                                      ),
+                                      icon: const Icon(Icons.delete_outline),
+                                      label: const Text('Delete'),
+                                    ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),
@@ -253,9 +351,10 @@ class _SessionData {
 }
 
 class _CreateServiceSessionDialog extends StatefulWidget {
-  const _CreateServiceSessionDialog({required this.branches});
+  const _CreateServiceSessionDialog({required this.branches, this.session});
 
   final List<Map<String, dynamic>> branches;
+  final Map<String, dynamic>? session;
 
   @override
   State<_CreateServiceSessionDialog> createState() =>
@@ -268,10 +367,35 @@ class _CreateServiceSessionDialogState
   final _titleController = TextEditingController();
 
   String? _branchId;
-  DateTime _selectedDate = DateTime.now().toUtc();
+  DateTime _selectedDate = DateTime.utc(
+    DateTime.now().toUtc().year,
+    DateTime.now().toUtc().month,
+    DateTime.now().toUtc().day,
+  );
   TimeOfDay _startTime = const TimeOfDay(hour: 7, minute: 0);
   TimeOfDay _endTime = const TimeOfDay(hour: 9, minute: 30);
   bool _isSaving = false;
+
+  @override
+  @override
+  void initState() {
+    super.initState();
+    if (widget.session == null && widget.branches.length == 1) {
+      _branchId = widget.branches.single['id'] as String;
+    }
+
+    final session = widget.session;
+    if (session == null) return;
+
+    final start = DateTime.parse(session['starts_at'] as String).toUtc();
+    final end = DateTime.parse(session['ends_at'] as String).toUtc();
+
+    _titleController.text = session['title'] as String? ?? '';
+    _branchId = session['branch_id'] as String?;
+    _selectedDate = DateTime.utc(start.year, start.month, start.day);
+    _startTime = TimeOfDay(hour: start.hour, minute: start.minute);
+    _endTime = TimeOfDay(hour: end.hour, minute: end.minute);
+  }
 
   @override
   void dispose() {
@@ -283,14 +407,14 @@ class _CreateServiceSessionDialogState
     final date = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime.now().subtract(const Duration(days: 1)),
-      lastDate: DateTime.now().add(const Duration(days: 730)),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
     );
 
     if (date == null) return;
 
     setState(() {
-      _selectedDate = date.toUtc();
+      _selectedDate = DateTime.utc(date.year, date.month, date.day);
     });
   }
 
@@ -350,12 +474,20 @@ class _CreateServiceSessionDialogState
         _isSaving = true;
       });
 
-      await Supabase.instance.client.from('service_sessions').insert({
+      final values = {
         'branch_id': _branchId,
         'title': _titleController.text.trim(),
         'starts_at': startsAt.toIso8601String(),
         'ends_at': endsAt.toIso8601String(),
-      });
+      };
+
+      final table = Supabase.instance.client.from('service_sessions');
+
+      if (widget.session == null) {
+        await table.insert(values);
+      } else {
+        await table.update(values).eq('id', widget.session!['id']);
+      }
 
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -384,7 +516,7 @@ class _CreateServiceSessionDialogState
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Schedule service'),
+      title: Text(widget.session == null ? 'Schedule service' : 'Edit service'),
       content: SizedBox(
         width: 420,
         child: Form(
@@ -394,7 +526,7 @@ class _CreateServiceSessionDialogState
               mainAxisSize: MainAxisSize.min,
               children: [
                 DropdownButtonFormField<String>(
-                  value: _branchId,
+                  initialValue: _branchId,
                   decoration: const InputDecoration(labelText: 'Branch'),
                   items: widget.branches
                       .map(

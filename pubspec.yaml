@@ -15,13 +15,37 @@ dependencies:
   supabase_flutter: ^2.18.0
   url_launcher: ^6.3.3
   image_picker: ^1.1.2
+  image: ^4.12.0
+  html: ^0.15.7
+  uuid: ^4.6.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: ^2.4.8
 
 flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/images/verse_backgrounds/
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/images/Miracle-Manna-Icon.png"
+  remove_alpha_ios: true
+  background_color_ios: "#FFFFFF"
+
+flutter_native_splash:
+  color: "#1198CC"
+  image: "assets/images/Miracle-Manna-Icon.png"
+  android: true
+  ios: true
+  web: false
+
+  android_12:
+    color: "#1198CC"
+    image: "assets/images/Miracle-Manna-Icon.png"

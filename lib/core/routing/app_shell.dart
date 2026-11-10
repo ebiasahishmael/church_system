@@ -17,9 +17,11 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int selectedIndex = 0;
+  int _profileRevision = 0;
 
   List<Widget> get _pages => [
     HomePage(
+      profileRevision: _profileRevision,
       onOpenEvents: () => _onItemTapped(1),
       onOpenProfile: () => _onItemTapped(4),
     ),
@@ -31,6 +33,10 @@ class _AppShellState extends State<AppShell> {
 
   void _onItemTapped(int index) {
     setState(() {
+      if (index == 0) {
+        _profileRevision++;
+      }
+
       selectedIndex = index;
     });
   }
@@ -39,6 +45,7 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(index: selectedIndex, children: _pages),
+      backgroundColor: AppColors.background,
       floatingActionButton: FloatingActionButton(
         onPressed: () => _onItemTapped(2),
         tooltip: 'Giving',

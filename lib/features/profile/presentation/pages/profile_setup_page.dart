@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/member_page_background.dart';
+import '../../../../shared/widgets/member_form_section.dart';
 
 class ProfileSetupPage extends StatefulWidget {
   const ProfileSetupPage({
@@ -124,276 +126,214 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  InputDecoration _decoration({required String hint, required IconData icon}) {
-    return InputDecoration(
-      hintText: hint,
-      prefixIcon: Icon(icon),
-      filled: true,
-      fillColor: const Color(0xFFF5F8FA),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(25),
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(25),
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(25),
-        borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.2),
-      ),
-    );
-  }
+  // InputDecoration _decoration({required String hint, required IconData icon}) {
+  //   return InputDecoration(
+  //     hintText: hint,
+  //     prefixIcon: Icon(icon),
+  //     filled: true,
+  //     fillColor: const Color(0xFFF5F8FA),
+  //     border: OutlineInputBorder(
+  //       borderRadius: BorderRadius.circular(25),
+  //       borderSide: BorderSide.none,
+  //     ),
+  //     enabledBorder: OutlineInputBorder(
+  //       borderRadius: BorderRadius.circular(25),
+  //       borderSide: BorderSide.none,
+  //     ),
+  //     focusedBorder: OutlineInputBorder(
+  //       borderRadius: BorderRadius.circular(25),
+  //       borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.2),
+  //     ),
+  //   );
+  // }
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final horizontalPadding = width > 640 ? (width - 600) / 2 : 20.0;
+
     return Scaffold(
-      extendBodyBehindAppBar: true,
+      backgroundColor: const Color(0xFFEAF6FB),
       appBar: AppBar(
-        foregroundColor: Colors.white,
-        backgroundColor: Colors.black.withValues(alpha: 0.30),
+        title: const Text('Attendance profile'),
+        backgroundColor: const Color(0xFFEAF6FB),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Image.asset(
-              'assets/images/Miracle-Manna-Icon.png',
-              width: 30,
-              height: 30,
-            ),
-            SizedBox(width: 8),
-            Text(
-              'Miracle Manna',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
+        scrolledUnderElevation: 0,
         actions: [
           if (widget.allowSkip)
             TextButton(
               onPressed: _isSaving ? null : _skipForNow,
-              child: const Text(
-                'Skip',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+              child: const Text('Skip'),
             ),
           const SizedBox(width: 8),
         ],
       ),
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: Image.asset(
-              'assets/images/church_profile.jpeg',
-              fit: BoxFit.cover,
-            ),
-          ),
-          Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Colors.black.withValues(alpha: 0.18),
-                    Colors.black.withValues(alpha: 0.68),
-                  ],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
+      body: MemberPageBackground(
+        child: SafeArea(
+          top: false,
+          child: Form(
+            key: _formKey,
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                12,
+                horizontalPadding,
+                32,
               ),
-            ),
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: Container(
-                width: double.infinity,
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+              children: [
+                const Text(
+                  'Ready for check-in',
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.6,
+                    color: AppColors.darkText,
+                  ),
                 ),
-                child: SafeArea(
-                  top: false,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Text(
-                            'Complete your profile',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: AppColors.darkText,
-                              fontSize: 23,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 7),
-                          const Text(
-                            'These details are required before QR check-in.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: AppColors.mutedText,
-                              fontSize: 13,
-                            ),
-                          ),
-                          const SizedBox(height: 22),
-                          const Text(
-                            'Full name',
-                            style: TextStyle(
-                              color: AppColors.darkText,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          TextFormField(
-                            controller: _fullNameController,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: _decoration(
-                              hint: 'Enter your full name',
-                              icon: Icons.person_outline,
-                            ),
-                            validator: (value) {
-                              if (value == null || value.trim().length < 2) {
-                                return 'Please enter your full name.';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 14),
-                          const Text(
-                            'Phone number',
-                            style: TextStyle(
-                              color: AppColors.darkText,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          TextFormField(
-                            controller: _phoneController,
-                            keyboardType: TextInputType.phone,
-                            decoration: _decoration(
-                              hint: '+233XXXXXXXXX',
-                              icon: Icons.phone_outlined,
-                            ),
-                            validator: (value) {
-                              if (!RegExp(
-                                r'^\+233\d{9}$',
-                              ).hasMatch(value?.trim() ?? '')) {
-                                return 'Use Ghana format: +233XXXXXXXXX';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 14),
-                          const Text(
-                            'Your branch',
-                            style: TextStyle(
-                              color: AppColors.darkText,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          DropdownButtonFormField<String>(
-                            initialValue: _branchId,
-                            decoration: _decoration(
-                              hint: _isLoadingBranches
-                                  ? 'Loading branches...'
-                                  : 'Select your branch',
-                              icon: Icons.location_city_outlined,
-                            ),
-                            items: _branches.map((branch) {
-                              return DropdownMenuItem<String>(
+                const SizedBox(height: 8),
+                Text(
+                  widget.allowSkip
+                      ? 'You can explore the app now. Complete these details '
+                            'before your first QR check-in.'
+                      : 'Keep these details accurate so your attendance '
+                            'is recorded correctly.',
+                  style: const TextStyle(
+                    color: AppColors.mutedText,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                MemberFormSection(
+                  title: 'Your attendance details',
+                  children: [
+                    TextFormField(
+                      controller: _fullNameController,
+                      enabled: !_isSaving,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: memberFieldDecoration(
+                        label: 'Full name',
+                        icon: Icons.person_outline,
+                        hint: 'Enter your full name',
+                      ),
+                      validator: (value) {
+                        return value == null || value.trim().length < 2
+                            ? 'Please enter your full name.'
+                            : null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _phoneController,
+                      enabled: !_isSaving,
+                      keyboardType: TextInputType.phone,
+                      decoration: memberFieldDecoration(
+                        label: 'Phone number',
+                        icon: Icons.phone_outlined,
+                        hint: '+233XXXXXXXXX',
+                      ),
+                      validator: (value) {
+                        if (!RegExp(
+                          r'^\+233\d{9}$',
+                        ).hasMatch(value?.trim() ?? '')) {
+                          return 'Use Ghana format: +233XXXXXXXXX';
+                        }
+
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    if (_isLoadingBranches)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else
+                      DropdownButtonFormField<String>(
+                        initialValue: _branchId,
+                        isExpanded: true,
+                        decoration: memberFieldDecoration(
+                          label: 'Your branch',
+                          icon: Icons.location_city_outlined,
+                        ),
+                        items: _branches
+                            .map(
+                              (branch) => DropdownMenuItem(
                                 value: branch['id'] as String,
                                 child: Text(branch['name'] as String),
-                              );
-                            }).toList(),
-                            onChanged: _isLoadingBranches
-                                ? null
-                                : (value) {
-                                    setState(() => _branchId = value);
-                                  },
-                          ),
-                          const SizedBox(height: 14),
-                          const Text(
-                            'Attendance group',
-                            style: TextStyle(
-                              color: AppColors.darkText,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          DropdownButtonFormField<String>(
-                            initialValue: _memberCategory,
-                            decoration: _decoration(
-                              hint: 'Select your attendance group',
-                              icon: Icons.groups_outlined,
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'male',
-                                child: Text('Male'),
                               ),
-                              DropdownMenuItem(
-                                value: 'female',
-                                child: Text('Female'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'child',
-                                child: Text('Child'),
-                              ),
-                            ],
-                            onChanged: (value) {
+                            )
+                            .toList(),
+                        onChanged: _isSaving
+                            ? null
+                            : (value) {
+                                setState(() => _branchId = value);
+                              },
+                        validator: (value) =>
+                            value == null ? 'Select your branch.' : null,
+                      ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      initialValue: _memberCategory,
+                      isExpanded: true,
+                      decoration: memberFieldDecoration(
+                        label: 'Attendance group',
+                        icon: Icons.groups_outlined,
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'male', child: Text('Male')),
+                        DropdownMenuItem(
+                          value: 'female',
+                          child: Text('Female'),
+                        ),
+                        DropdownMenuItem(value: 'child', child: Text('Child')),
+                      ],
+                      onChanged: _isSaving
+                          ? null
+                          : (value) {
                               setState(() => _memberCategory = value);
                             },
-                          ),
-                          const SizedBox(height: 24),
-                          SizedBox(
-                            height: 52,
-                            child: ElevatedButton(
-                              onPressed: _isSaving || _isLoadingBranches
-                                  ? null
-                                  : _saveProfile,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primaryBlue,
-                                foregroundColor: Colors.white,
-                                shape: const StadiumBorder(),
-                              ),
-                              child: _isSaving
-                                  ? const SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: CircularProgressIndicator(
-                                        color: Colors.white,
-                                        strokeWidth: 2.5,
-                                      ),
-                                    )
-                                  : const Text('Save and continue'),
-                            ),
-                          ),
-                        ],
-                      ),
+                      validator: (value) => value == null
+                          ? 'Select your attendance group.'
+                          : null,
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 16),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    'Your branch determines the branch announcements and '
+                    'events shown in your member account.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: AppColors.mutedText,
                     ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 26),
+                FilledButton(
+                  onPressed: _isSaving || _isLoadingBranches
+                      ? null
+                      : _saveProfile,
+                  child: _isSaving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Text('Save and continue'),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }

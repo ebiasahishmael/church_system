@@ -3,6 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import 'family_dependants_page.dart';
+import '../../../../shared/widgets/member_form_section.dart';
+import '../../../../shared/widgets/member_page_background.dart';
 
 class EditPersonalProfilePage extends StatefulWidget {
   const EditPersonalProfilePage({super.key, required this.profile});
@@ -185,255 +187,286 @@ class _EditPersonalProfilePageState extends State<EditPersonalProfilePage> {
     return '$day/$month/${date.year}';
   }
 
-  InputDecoration _decoration({required String label, required IconData icon}) {
-    return InputDecoration(
-      labelText: label,
-      prefixIcon: Icon(icon, color: AppColors.primaryBlue),
-      filled: true,
-      fillColor: Colors.white,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.5),
-      ),
-    );
-  }
+  // InputDecoration _decoration({required String label, required IconData icon}) {
+  //   return InputDecoration(
+  //     labelText: label,
+  //     prefixIcon: Icon(icon, color: AppColors.primaryBlue),
+  //     filled: true,
+  //     fillColor: Colors.white,
+  //     border: OutlineInputBorder(
+  //       borderRadius: BorderRadius.circular(16),
+  //       borderSide: BorderSide.none,
+  //     ),
+  //     enabledBorder: OutlineInputBorder(
+  //       borderRadius: BorderRadius.circular(16),
+  //       borderSide: BorderSide.none,
+  //     ),
+  //     focusedBorder: OutlineInputBorder(
+  //       borderRadius: BorderRadius.circular(16),
+  //       borderSide: const BorderSide(color: AppColors.primaryBlue, width: 1.5),
+  //     ),
+  //   );
+  // }
 
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final horizontalPadding = width > 680 ? (width - 640) / 2 : 20.0;
+
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: const Color(0xFFEAF6FB),
       appBar: AppBar(
         title: const Text('Personal details'),
-        backgroundColor: AppColors.background,
-        foregroundColor: const Color(0xFF173042),
+        backgroundColor: const Color(0xFFEAF6FB),
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
       ),
-      body: SafeArea(
-        top: false,
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-            children: [
-              const Text(
-                'About you',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF173042),
-                ),
+      body: MemberPageBackground(
+        child: SafeArea(
+          top: false,
+          child: Form(
+            key: _formKey,
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                12,
+                horizontalPadding,
+                32,
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'Keep your personal information up to date.',
-                style: TextStyle(color: Color(0xFF62747D)),
-              ),
-              const SizedBox(height: 28),
-              TextFormField(
-                controller: _fullNameController,
-                textCapitalization: TextCapitalization.words,
-                decoration: _decoration(
-                  label: 'Full name',
-                  icon: Icons.person_outline,
-                ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return 'Enter your full name.';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 16),
-              InkWell(
-                onTap: _selectDateOfBirth,
-                borderRadius: BorderRadius.circular(16),
-                child: InputDecorator(
-                  decoration: _decoration(
-                    label: 'Date of birth',
-                    icon: Icons.cake_outlined,
-                  ),
-                  child: Text(
-                    _formatDate(_dateOfBirth),
-                    style: TextStyle(
-                      color: _dateOfBirth == null
-                          ? const Color(0xFF62747D)
-                          : const Color(0xFF173042),
-                    ),
+              children: [
+                const Text(
+                  'About you',
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.6,
+                    color: AppColors.darkText,
                   ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                value: _dayBorn,
-                decoration: _decoration(
-                  label: 'Day born',
-                  icon: Icons.calendar_today_outlined,
+                const SizedBox(height: 8),
+                const Text(
+                  'Keep your church profile up to date.',
+                  style: TextStyle(color: AppColors.mutedText),
                 ),
-                items: _days
-                    .map(
-                      (day) => DropdownMenuItem(value: day, child: Text(day)),
-                    )
-                    .toList(),
-                onChanged: (value) {
-                  setState(() {
-                    _dayBorn = value;
-                  });
-                },
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 24),
 
-              DropdownButtonFormField<String>(
-                value: _maritalStatus,
-                decoration: _decoration(
-                  label: 'Marital status',
-                  icon: Icons.favorite_border,
-                ),
-                items: _maritalStatuses
-                    .map(
-                      (status) =>
-                          DropdownMenuItem(value: status, child: Text(status)),
-                    )
-                    .toList(),
-                onChanged: (value) {
-                  setState(() {
-                    _maritalStatus = value;
-                  });
-                },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _occupationController,
-                textCapitalization: TextCapitalization.words,
-                decoration: _decoration(
-                  label: 'Occupation / school',
-                  icon: Icons.work_outline,
-                ),
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                'My groups',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF173042),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Select every church group you belong to.',
-                style: TextStyle(color: Color(0xFF62747D)),
-              ),
-              const SizedBox(height: 12),
-              if (_isLoadingGroups)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: CircularProgressIndicator(),
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: _groups.map((group) {
-                    final groupId = group['id'] as String;
-                    final groupName = group['name'] as String;
-                    final selected = _selectedGroupIds.contains(groupId);
-
-                    return FilterChip(
-                      label: Text(groupName),
-                      selected: selected,
-                      selectedColor: AppColors.primaryBlue.withValues(
-                        alpha: 0.18,
+                MemberFormSection(
+                  title: 'Personal information',
+                  children: [
+                    TextFormField(
+                      controller: _fullNameController,
+                      enabled: !_isSaving,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: memberFieldDecoration(
+                        label: 'Full name',
+                        icon: Icons.person_outline,
                       ),
-                      checkmarkColor: AppColors.primaryBlue,
-                      onSelected: (isSelected) {
-                        setState(() {
-                          if (isSelected) {
-                            _selectedGroupIds.add(groupId);
-                          } else {
-                            _selectedGroupIds.remove(groupId);
-                          }
-                        });
+                      validator: (value) {
+                        return value == null || value.trim().isEmpty
+                            ? 'Enter your full name.'
+                            : null;
                       },
-                    );
-                  }).toList(),
-                ),
-              const SizedBox(height: 24),
-
-              TextFormField(
-                controller: _addressController,
-                minLines: 3,
-                maxLines: 4,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: _decoration(
-                  label: 'Residential address',
-                  icon: Icons.home_outlined,
-                ),
-              ),
-
-              const SizedBox(height: 28),
-              Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  leading: const Icon(
-                    Icons.family_restroom_outlined,
-                    color: AppColors.primaryBlue,
-                  ),
-                  title: const Text('Family & dependants'),
-                  subtitle: const Text(
-                    'Add a spouse, child, or emergency contact',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const FamilyDependantsPage(),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 28),
-
-              SizedBox(
-                height: 54,
-                child: ElevatedButton(
-                  onPressed: _isSaving ? null : _save,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryBlue,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(27),
                     ),
-                  ),
+                    const SizedBox(height: 16),
+                    InkWell(
+                      onTap: _isSaving ? null : _selectDateOfBirth,
+                      borderRadius: BorderRadius.circular(15),
+                      child: InputDecorator(
+                        decoration:
+                            memberFieldDecoration(
+                              label: 'Date of birth',
+                              icon: Icons.cake_outlined,
+                            ).copyWith(
+                              suffixIcon: const Icon(
+                                Icons.calendar_today_outlined,
+                                size: 18,
+                              ),
+                            ),
+                        child: Text(
+                          _formatDate(_dateOfBirth),
+                          style: const TextStyle(color: AppColors.darkText),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      initialValue: _dayBorn,
+                      isExpanded: true,
+                      decoration: memberFieldDecoration(
+                        label: 'Day born',
+                        icon: Icons.calendar_month_outlined,
+                      ),
+                      items: _days
+                          .map(
+                            (day) =>
+                                DropdownMenuItem(value: day, child: Text(day)),
+                          )
+                          .toList(),
+                      onChanged: _isSaving
+                          ? null
+                          : (value) {
+                              setState(() => _dayBorn = value);
+                            },
+                    ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      initialValue: _maritalStatus,
+                      isExpanded: true,
+                      decoration: memberFieldDecoration(
+                        label: 'Marital status',
+                        icon: Icons.favorite_border,
+                      ),
+                      items: _maritalStatuses
+                          .map(
+                            (status) => DropdownMenuItem(
+                              value: status,
+                              child: Text(status),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: _isSaving
+                          ? null
+                          : (value) {
+                              setState(() => _maritalStatus = value);
+                            },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _occupationController,
+                      enabled: !_isSaving,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: memberFieldDecoration(
+                        label: 'Occupation / school',
+                        icon: Icons.work_outline,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _addressController,
+                      enabled: !_isSaving,
+                      minLines: 2,
+                      maxLines: 4,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: memberFieldDecoration(
+                        label: 'Residential address',
+                        icon: Icons.home_outlined,
+                      ),
+                    ),
+                  ],
+                ),
 
+                const SizedBox(height: 18),
+                MemberFormSection(
+                  title: 'My groups',
+                  subtitle: 'Select every church group you belong to.',
+                  children: [
+                    if (_isLoadingGroups)
+                      const Center(child: CircularProgressIndicator())
+                    else if (_groups.isEmpty)
+                      const Text(
+                        'No groups are available yet.',
+                        style: TextStyle(color: AppColors.mutedText),
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _groups.map((group) {
+                          final id = group['id'] as String;
+                          final selected = _selectedGroupIds.contains(id);
+
+                          return FilterChip(
+                            label: Text(group['name'] as String),
+                            selected: selected,
+                            backgroundColor: const Color(0xFFF5F9FC),
+                            selectedColor: const Color(0xFFE1F2FA),
+                            checkmarkColor: AppColors.primaryBlue,
+                            labelStyle: TextStyle(
+                              color: selected
+                                  ? AppColors.primaryBlue
+                                  : AppColors.darkText,
+                              fontSize: 13,
+                            ),
+                            side: BorderSide(
+                              color: selected
+                                  ? const Color(0xFFB9DEEE)
+                                  : const Color(0xFFE4EDF2),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            onSelected: _isSaving
+                                ? null
+                                : (value) {
+                                    setState(() {
+                                      if (value) {
+                                        _selectedGroupIds.add(id);
+                                      } else {
+                                        _selectedGroupIds.remove(id);
+                                      }
+                                    });
+                                  },
+                          );
+                        }).toList(),
+                      ),
+                  ],
+                ),
+
+                const SizedBox(height: 18),
+                Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
+                    ),
+                    leading: const Icon(
+                      Icons.family_restroom_outlined,
+                      color: AppColors.primaryBlue,
+                    ),
+                    title: const Text(
+                      'Family & dependants',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: const Text(
+                      'Spouse, children and emergency contacts',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.mutedText,
+                      ),
+                    ),
+                    trailing: const Icon(Icons.arrow_forward_rounded, size: 18),
+                    onTap: _isSaving
+                        ? null
+                        : () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const FamilyDependantsPage(),
+                              ),
+                            );
+                          },
+                  ),
+                ),
+
+                const SizedBox(height: 26),
+                FilledButton(
+                  onPressed: _isSaving || _isLoadingGroups ? null : _save,
                   child: _isSaving
                       ? const SizedBox(
-                          height: 22,
-                          width: 22,
+                          width: 20,
+                          height: 20,
                           child: CircularProgressIndicator(
-                            strokeWidth: 2,
                             color: Colors.white,
+                            strokeWidth: 2,
                           ),
                         )
                       : const Text('Save personal details'),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

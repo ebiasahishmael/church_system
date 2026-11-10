@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
-
+import '../../../../shared/widgets/member_search.dart';
 import '../../../../core/theme/app_colors.dart';
 
 class TeachingsPage extends StatelessWidget {
@@ -48,10 +48,46 @@ class TeachingsPage extends StatelessWidget {
     }
   }
 
+  Future<void> _openSearch(BuildContext context) async {
+    await showMemberSearch(
+      context,
+      hint: 'Search teachings',
+      loadItems: () async {
+        return _teachings.map((teaching) {
+          return MemberSearchItem(
+            title: teaching.title,
+            subtitle: teaching.subtitle,
+            keywords: '',
+            onSelected: () {
+              _openVideo(context, teaching.facebookUrl);
+            },
+          );
+        }).toList();
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Teachings & Preachings')),
+      appBar: AppBar(
+        title: const Text(
+          'Teachings & Preachings',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+        ),
+        backgroundColor: const Color(0xFFEAF6FB),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        actions: [
+          IconButton(
+            tooltip: 'Search teachings',
+            onPressed: () => _openSearch(context),
+            icon: const Icon(Icons.search_rounded),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: GridView.builder(
         padding: const EdgeInsets.all(16),
         itemCount: _teachings.length,

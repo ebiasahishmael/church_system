@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/member_page_background.dart';
+import '../../../../shared/widgets/member_search.dart';
 
 class AttendanceHistoryPage extends StatefulWidget {
   const AttendanceHistoryPage({super.key});
@@ -13,6 +15,21 @@ class AttendanceHistoryPage extends StatefulWidget {
 class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   late Future<List<Map<String, dynamic>>> _historyFuture;
 
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -20,7 +37,14 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   }
 
   Future<List<Map<String, dynamic>>> _loadHistory() async {
-    final records = await Supabase.instance.client
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+
+    if (user == null) {
+      throw StateError('Please sign in to view your attendance.');
+    }
+
+    final records = await client
         .from('attendance_records')
         .select('''
           checked_in_at,
@@ -28,192 +52,408 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
           branches(name),
           service_sessions(title, starts_at)
         ''')
-        .eq('member_id', Supabase.instance.client.auth.currentUser!.id)
+        .eq('member_id', user.id)
         .order('checked_in_at', ascending: false);
 
     return List<Map<String, dynamic>>.from(records);
   }
 
-  String _formatDateTime(String? value) {
-    if (value == null) return 'Date unavailable';
+  Future<void> _refresh() async {
+    final future = _loadHistory();
 
-    final date = DateTime.tryParse(value)?.toLocal();
+    setState(() {
+      _historyFuture = future;
+    });
 
+    try {
+      await future;
+    } catch (_) {
+      // The FutureBuilder displays the retry message.
+    }
+  }
+
+  DateTime? _parseDate(String? value) {
+    return value == null ? null : DateTime.tryParse(value)?.toUtc();
+  }
+
+  String _dateLabel(DateTime? date) {
     if (date == null) return 'Date unavailable';
 
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
+    return '${date.day} ${_months[date.month - 1]} ${date.year}';
+  }
+
+  String _timeLabel(DateTime? date) {
+    if (date == null) return 'Time unavailable';
 
     final hour = date.hour.toString().padLeft(2, '0');
     final minute = date.minute.toString().padLeft(2, '0');
 
-    return '${date.day} ${months[date.month - 1]} ${date.year} · $hour:$minute';
+    return '$hour:$minute GMT';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('My attendance'),
-        backgroundColor: AppColors.background,
-        foregroundColor: const Color(0xFF173042),
-        elevation: 0,
+  Widget _historyCard(Map<String, dynamic> record) {
+    final branch = record['branches'];
+    final service = record['service_sessions'];
+
+    final branchName = branch is Map
+        ? branch['name'] as String? ?? 'Miracle Manna Branch'
+        : 'Miracle Manna Branch';
+
+    final serviceTitle = service is Map
+        ? service['title'] as String? ?? 'Church service'
+        : 'Church service';
+
+    final serviceDate = service is Map
+        ? _parseDate(service['starts_at'] as String?)
+        : null;
+
+    final checkedIn = _parseDate(record['checked_in_at'] as String?);
+    final displayDate = serviceDate ?? checkedIn;
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFE4EDF2)),
       ),
-      body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _historyFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (snapshot.hasError) {
-            return const Center(
-              child: Text('We could not load your attendance history.'),
-            );
-          }
-
-          final records = snapshot.data ?? [];
-
-          if (records.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 52,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF6FB),
+                  borderRadius: BorderRadius.circular(15),
+                ),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.fact_check_outlined,
-                      color: AppColors.primaryBlue,
-                      size: 52,
-                    ),
-                    SizedBox(height: 16),
                     Text(
-                      'No attendance recorded yet',
-                      style: TextStyle(
-                        color: Color(0xFF173042),
+                      displayDate?.day.toString().padLeft(2, '0') ?? '—',
+                      style: const TextStyle(
+                        color: AppColors.primaryBlue,
+                        fontSize: 22,
                         fontWeight: FontWeight.w700,
-                        fontSize: 18,
                       ),
                     ),
-                    SizedBox(height: 8),
                     Text(
-                      'Scan the church QR code when you arrive for service.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Color(0xFF62747D)),
+                      displayDate == null
+                          ? ''
+                          : _months[displayDate.month - 1].toUpperCase(),
+                      style: const TextStyle(
+                        color: AppColors.primaryBlue,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                      ),
                     ),
                   ],
                 ),
               ),
-            );
-          }
-
-          return RefreshIndicator(
-            onRefresh: () async {
-              setState(() {
-                _historyFuture = _loadHistory();
-              });
-
-              await _historyFuture;
-            },
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-              children: [
-                const Text(
-                  'Recent check-ins',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF173042),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      serviceTitle,
+                      style: const TextStyle(
+                        color: AppColors.darkText,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        height: 1.3,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      branchName,
+                      style: const TextStyle(
+                        color: AppColors.mutedText,
+                        fontSize: 13,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      serviceDate == null
+                          ? _dateLabel(displayDate)
+                          : '${_dateLabel(serviceDate)} · '
+                                '${_timeLabel(serviceDate)}',
+                      style: const TextStyle(
+                        color: AppColors.mutedText,
+                        fontSize: 12,
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Divider(height: 1, color: Color(0xFFEDF2F5)),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.check_circle_outline,
+                size: 18,
+                color: Color(0xFF25856A),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Checked in · ${_dateLabel(checkedIn)} · '
+                  '${_timeLabel(checkedIn)}',
+                  style: const TextStyle(
+                    color: Color(0xFF25856A),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    height: 1.5,
                   ),
                 ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Your recorded attendance across Miracle Manna branches.',
-                  style: TextStyle(color: Color(0xFF62747D)),
-                ),
-                const SizedBox(height: 20),
-                ...records.map((record) {
-                  final branch = record['branches'];
-                  final service = record['service_sessions'];
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
-                  final branchName = branch is Map
-                      ? branch['name'] as String? ?? 'Miracle Manna Branch'
-                      : 'Miracle Manna Branch';
+  Future<void> _openSearch() async {
+    await showMemberSearch(
+      context,
+      hint: 'Search attendance',
+      loadItems: () async {
+        final records = await _historyFuture;
 
-                  final serviceTitle = service is Map
-                      ? service['title'] as String? ?? 'Church service'
-                      : 'Church service';
+        return records.map((record) {
+          final branch = record['branches'];
+          final service = record['service_sessions'];
 
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(
-                      children: [
-                        const CircleAvatar(
-                          radius: 23,
-                          backgroundColor: Color(0x1F1198CC),
-                          child: Icon(
-                            Icons.check_circle_outline,
-                            color: AppColors.primaryBlue,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                serviceTitle,
-                                style: const TextStyle(
-                                  color: Color(0xFF173042),
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                branchName,
-                                style: const TextStyle(
-                                  color: Color(0xFF62747D),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _formatDateTime(
-                                  record['checked_in_at'] as String?,
-                                ),
-                                style: const TextStyle(
-                                  color: Color(0xFF62747D),
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+          final branchName = branch is Map
+              ? branch['name'] as String? ?? 'Church branch'
+              : 'Church branch';
+
+          final title = service is Map
+              ? service['title'] as String? ?? 'Church service'
+              : 'Church service';
+
+          final serviceDate = service is Map
+              ? _parseDate(service['starts_at'] as String?)
+              : null;
+
+          final checkedIn = _parseDate(record['checked_in_at'] as String?);
+
+          return MemberSearchItem(
+            title: title,
+            subtitle:
+                '$branchName\n'
+                'Checked in · ${_dateLabel(checkedIn)} · '
+                '${_timeLabel(checkedIn)}',
+            keywords: [
+              if (serviceDate != null) memberSearchDate(serviceDate),
+              if (checkedIn != null) memberSearchDate(checkedIn),
+            ].join(' '),
+            onSelected: () {
+              showModalBottomSheet<void>(
+                context: context,
+                showDragHandle: true,
+                isScrollControlled: true,
+                useSafeArea: true,
+                backgroundColor: const Color(0xFFF5F9FC),
+                constraints: const BoxConstraints(maxWidth: 640),
+                builder: (_) {
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                    child: _historyCard(record),
                   );
-                }),
-              ],
-            ),
+                },
+              );
+            },
           );
-        },
+        }).toList();
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final horizontalPadding = width > 680 ? (width - 640) / 2 : 20.0;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFEAF6FB),
+      appBar: AppBar(
+        title: const Text('My attendance'),
+        backgroundColor: const Color(0xFFEAF6FB),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        actions: [
+          IconButton(
+            onPressed: () => _refresh(),
+            tooltip: 'Refresh attendance',
+            icon: const Icon(Icons.refresh),
+          ),
+          IconButton(
+            tooltip: 'Search attendance',
+            onPressed: _openSearch,
+            icon: const Icon(Icons.search_rounded),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: MemberPageBackground(
+        child: FutureBuilder<List<Map<String, dynamic>>>(
+          future: _historyFuture,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+
+            if (snapshot.hasError) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'We could not load your attendance history.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppColors.mutedText,
+                          height: 1.5,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextButton.icon(
+                        onPressed: () => _refresh(),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Try again'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            final records = snapshot.data ?? [];
+
+            return RefreshIndicator(
+              onRefresh: _refresh,
+              child: ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPadding,
+                  16,
+                  horizontalPadding,
+                  40,
+                ),
+                itemCount: records.isEmpty ? 2 : records.length + 1,
+                separatorBuilder: (_, _) => const SizedBox(height: 14),
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Your attendance journey',
+                            style: TextStyle(
+                              color: AppColors.darkText,
+                              fontSize: 26,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.6,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Your service check-ins, all in one place.',
+                            style: TextStyle(
+                              color: AppColors.mutedText,
+                              fontSize: 14,
+                              height: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDFF1F8),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '${records.length} recorded '
+                              '${records.length == 1 ? 'check-in' : 'check-ins'}',
+                              style: const TextStyle(
+                                color: AppColors.primaryBlue,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  if (records.isEmpty) {
+                    return Container(
+                      padding: const EdgeInsets.all(28),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(color: const Color(0xFFE4EDF2)),
+                      ),
+                      child: const Column(
+                        children: [
+                          Icon(
+                            Icons.fact_check_outlined,
+                            color: AppColors.primaryBlue,
+                            size: 40,
+                          ),
+                          SizedBox(height: 16),
+                          Text(
+                            'No check-ins yet',
+                            style: TextStyle(
+                              color: AppColors.darkText,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 18,
+                            ),
+                          ),
+                          SizedBox(height: 8),
+                          Text(
+                            'Scan the church QR code when you arrive '
+                            'for service. Your attendance will appear here.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: AppColors.mutedText,
+                              height: 1.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  return _historyCard(records[index - 1]);
+                },
+              ),
+            );
+          },
+        ),
       ),
     );
   }

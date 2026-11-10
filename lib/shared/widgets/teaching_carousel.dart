@@ -76,79 +76,103 @@ class _TeachingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(18),
-      onTap: () => _openFacebook(context),
-      child: Ink(
-        width: 190,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          image: DecorationImage(
-            image: AssetImage(teaching.thumbnailAsset),
-            fit: BoxFit.cover,
-          ),
-        ),
+    return SizedBox(
+      width: 260,
+      child: Material(
+        color: const Color(0xFF153343),
+        borderRadius: BorderRadius.circular(22),
+        clipBehavior: Clip.antiAlias,
         child: Stack(
+          fit: StackFit.expand,
           children: [
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  gradient: LinearGradient(
-                    colors: [
-                      Colors.black.withValues(alpha: 0.08),
-                      Colors.black.withValues(alpha: 0.78),
-                    ],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
+            Image.asset(
+              teaching.thumbnailAsset,
+              fit: BoxFit.cover,
+              errorBuilder: (_, error, stackTrace) {
+                return const Center(
+                  child: Icon(
+                    Icons.image_not_supported_outlined,
+                    color: Colors.white54,
+                    size: 32,
                   ),
+                );
+              },
+            ),
+
+            // Keep the image visible while making the text readable.
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.05),
+                    Colors.black.withValues(alpha: 0.20),
+                    Colors.black.withValues(alpha: 0.85),
+                  ],
+                  stops: const [0, 0.35, 1],
                 ),
               ),
             ),
-            // Positioned(
-            //   right: -18,
-            //   top: -18,
-            //   child: Icon(
-            //     teaching.icon,
-            //     size: 108,
-            //     color: Colors.white.withValues(alpha: 0.14),
-            //   ),
-            // ),
+
+            Positioned(
+              top: 14,
+              right: 14,
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.24),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: 24,
+                ),
+              ),
+            ),
+
             Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.20),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.play_arrow_rounded,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
                   Text(
                     teaching.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
+                      fontSize: 17,
+                      height: 1.2,
                       fontWeight: FontWeight.w700,
-                      fontSize: 15,
+                      letterSpacing: -0.25,
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 6),
                   Text(
                     teaching.subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.84),
+                      color: Colors.white.withValues(alpha: 0.80),
                       fontSize: 12,
+                      height: 1.4,
                     ),
                   ),
                 ],
+              ),
+            ),
+
+            Positioned.fill(
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(onTap: () => _openFacebook(context)),
               ),
             ),
           ],

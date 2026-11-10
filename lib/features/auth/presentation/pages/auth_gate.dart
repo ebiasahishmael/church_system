@@ -4,6 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../../core/routing/responsive_app_shell.dart';
 import '../../../profile/presentation/pages/profile_setup_page.dart';
 import 'auth_page.dart';
+import 'package:flutter/foundation.dart';
+import '../../../splash/presentation/pages/splash_page.dart';
 
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
@@ -21,14 +23,17 @@ class AuthGate extends StatelessWidget {
           return const AuthPage();
         }
 
-        return _ProfileGate(userId: session.user.id);
+        return _ProfileGate(
+          key: ValueKey(session.user.id),
+          userId: session.user.id,
+        );
       },
     );
   }
 }
 
 class _ProfileGate extends StatefulWidget {
-  const _ProfileGate({required this.userId});
+  const _ProfileGate({super.key, required this.userId});
 
   final String userId;
 
@@ -38,11 +43,31 @@ class _ProfileGate extends StatefulWidget {
 
 class _ProfileGateState extends State<_ProfileGate> {
   late Future<Map<String, dynamic>> _profileFuture;
+  RealtimeChannel? _profileChannel;
 
   @override
   void initState() {
     super.initState();
+
     _profileFuture = _loadProfile();
+
+    _profileChannel = Supabase.instance.client
+        .channel('my-profile-${widget.userId}')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
+          table: 'profiles',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'id',
+            value: widget.userId,
+          ),
+          callback: (_) {
+            if (!mounted) return;
+            _reloadProfile();
+          },
+        )
+        .subscribe();
   }
 
   Future<Map<String, dynamic>> _loadProfile() async {
@@ -78,6 +103,17 @@ class _ProfileGateState extends State<_ProfileGate> {
   }
 
   @override
+  void dispose() {
+    final channel = _profileChannel;
+
+    if (channel != null) {
+      Supabase.instance.client.removeChannel(channel);
+    }
+
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return FutureBuilder<Map<String, dynamic>>(
       future: _profileFuture,
@@ -97,21 +133,26 @@ class _ProfileGateState extends State<_ProfileGate> {
         }
 
         if (!snapshot.hasData) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
+          return const SplashPage();
         }
 
         final profile = snapshot.data!;
+        final role = profile['role'] as String? ?? 'member';
         final skipped = profile['onboarding_skipped'] as bool? ?? false;
-        if (!_isComplete(profile) && !skipped) {
+
+        // Staff can manage the church without completing their
+        // personal attendance details first.
+        if (!kIsWeb && !_isComplete(profile) && !skipped) {
           return ProfileSetupPage(
             profile: profile,
             onCompleted: _reloadProfile,
           );
         }
 
-        return const ResponsiveAppShell();
+        return ResponsiveAppShell(
+          key: ValueKey('$role-${profile['home_branch_id']}'),
+          role: role,
+        );
       },
     );
   }

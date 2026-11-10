@@ -32,10 +32,30 @@ class AttendanceOverview {
   }
 }
 
+class AttendanceTrendPoint {
+  const AttendanceTrendPoint({required this.label, required this.total});
+
+  final String label;
+  final int total;
+
+  factory AttendanceTrendPoint.fromMap(Map<String, dynamic> data) {
+    final value = data['total'];
+
+    return AttendanceTrendPoint(
+      label: data['label'] as String? ?? '',
+      total: value is int
+          ? value
+          : value is num
+          ? value.toInt()
+          : int.tryParse(value?.toString() ?? '') ?? 0,
+    );
+  }
+}
+
 class AttendanceOverviewService {
   AttendanceOverviewService._();
 
-  static Future<AttendanceOverview> load({
+  static Future<AttendanceOverview> loadOverview({
     required DateTime start,
     required DateTime end,
     String? branchId,
@@ -61,5 +81,26 @@ class AttendanceOverviewService {
     }
 
     return AttendanceOverview.fromMap(rows.first);
+  }
+
+  static Future<List<AttendanceTrendPoint>> loadTrend({
+    required DateTime start,
+    required DateTime end,
+    required String period,
+    String? branchId,
+  }) async {
+    final response = await Supabase.instance.client.rpc(
+      'get_attendance_trend',
+      params: {
+        'p_start': start.toUtc().toIso8601String(),
+        'p_end': end.toUtc().toIso8601String(),
+        'p_period': period,
+        'p_branch_id': branchId,
+      },
+    );
+
+    return List<Map<String, dynamic>>.from(
+      response as List,
+    ).map(AttendanceTrendPoint.fromMap).toList();
   }
 }

@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../../shared/widgets/member_page_background.dart';
+import '../../../../shared/widgets/member_search.dart';
 
 class EventsPage extends StatefulWidget {
-  const EventsPage({super.key});
+  const EventsPage({super.key, this.initialDate});
+
+  final DateTime? initialDate;
 
   @override
   State<EventsPage> createState() => _EventsPageState();
@@ -12,59 +17,96 @@ class EventsPage extends StatefulWidget {
 class _EventsPageState extends State<EventsPage> {
   late DateTime selectedDate;
   late DateTime displayedMonth;
-  late final Map<String, List<ChurchEvent>> eventsByDate;
+
+  Map<String, List<ChurchEvent>> eventsByDate = {};
+  bool _isLoading = false;
+  String? _loadError;
+  int _requestId = 0;
 
   @override
   void initState() {
     super.initState();
 
-    final today = _dateOnly(DateTime.now());
-    final daysUntilSunday = (DateTime.sunday - today.weekday + 7) % 7;
+    final date = widget.initialDate ?? DateTime.now().toUtc();
 
-    final nextSunday = today.add(
-      Duration(days: daysUntilSunday == 0 ? 7 : daysUntilSunday),
-    );
+    selectedDate = DateTime(date.year, date.month, date.day);
+    displayedMonth = DateTime(date.year, date.month);
 
-    selectedDate = nextSunday;
-    displayedMonth = DateTime(nextSunday.year, nextSunday.month);
-
-    eventsByDate = {
-      _dateKey(nextSunday): const [
-        ChurchEvent(
-          title: 'Sunday First Service',
-          time: '7:00 AM',
-          location: 'Kumasi Branch',
-          color: AppColors.primaryBlue,
-        ),
-        ChurchEvent(
-          title: 'Sunday Second Service',
-          time: '9:30 AM',
-          location: 'Kumasi Branch',
-          color: AppColors.accentYellow,
-        ),
-        //ChurchEvent(title: 'Saturday CTG', time: '7:00 AM', location: 'Kumasi Branch',color: AppColors.crossRed,),
-      ],
-      _dateKey(nextSunday.add(const Duration(days: 3))): const [
-        ChurchEvent(
-          title: 'Midweek Prayer Meeting',
-          time: '6:00 PM',
-          location: 'Sunyani Branch',
-          color: AppColors.crossRed,
-        ),
-      ],
-      _dateKey(nextSunday.add(const Duration(days: 6))): const [
-        ChurchEvent(
-          title: 'Youth Fellowship',
-          time: '6:00 PM',
-          location: 'Accra Branch',
-          color: AppColors.primaryBlue,
-        ),
-      ],
-    };
+    _loadServices();
   }
 
-  DateTime _dateOnly(DateTime date) {
-    return DateTime(date.year, date.month, date.day);
+  String _time(DateTime date) {
+    final hour = date.hour.toString().padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
+
+    return '$hour:$minute';
+  }
+
+  Future<void> _loadServices() async {
+    final requestId = ++_requestId;
+    final month = displayedMonth;
+
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+      eventsByDate = {};
+    });
+
+    try {
+      final start = DateTime.utc(month.year, month.month);
+      final end = DateTime.utc(month.year, month.month + 1);
+
+      final rows = await Supabase.instance.client
+          .from('service_sessions')
+          .select('title, starts_at, ends_at, branches(name)')
+          .gte('starts_at', start.toIso8601String())
+          .lt('starts_at', end.toIso8601String())
+          .order('starts_at');
+
+      final loaded = <String, List<ChurchEvent>>{};
+
+      for (final row in rows) {
+        final startTime = DateTime.parse(row['starts_at'] as String).toUtc();
+        final endTime = DateTime.parse(row['ends_at'] as String).toUtc();
+
+        final branch = row['branches'];
+        final branchName = branch is Map
+            ? branch['name'] as String? ?? 'Church branch'
+            : 'Church branch';
+
+        final key = _dateKey(startTime);
+        final dayEvents = loaded.putIfAbsent(key, () => []);
+
+        dayEvents.add(
+          ChurchEvent(
+            title: row['title'] as String? ?? 'Church service',
+            time: '${_time(startTime)}–${_time(endTime)} GMT',
+            location: branchName,
+            color: dayEvents.length.isEven
+                ? AppColors.primaryBlue
+                : AppColors.accentYellow,
+          ),
+        );
+      }
+
+      if (!mounted || requestId != _requestId) return;
+
+      setState(() {
+        eventsByDate = loaded;
+      });
+    } catch (_) {
+      if (!mounted || requestId != _requestId) return;
+
+      setState(() {
+        _loadError = 'Could not load the calendar. Tap refresh to retry.';
+      });
+    } finally {
+      if (mounted && requestId == _requestId) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   String _dateKey(DateTime date) {
@@ -84,6 +126,8 @@ class _EventsPageState extends State<EventsPage> {
 
       selectedDate = DateTime(displayedMonth.year, displayedMonth.month, 1);
     });
+
+    _loadServices();
   }
 
   void _selectDate(DateTime date) {
@@ -92,31 +136,118 @@ class _EventsPageState extends State<EventsPage> {
     });
   }
 
+  void _jumpToDate(DateTime date) {
+    final monthChanged =
+        displayedMonth.year != date.year || displayedMonth.month != date.month;
+
+    setState(() {
+      selectedDate = DateTime(date.year, date.month, date.day);
+      displayedMonth = DateTime(date.year, date.month);
+    });
+
+    if (monthChanged) {
+      _loadServices();
+    }
+  }
+
+  Future<void> _openSearch() async {
+    await showMemberSearch(
+      context,
+      hint: 'Search events or dates',
+      onDateSelected: _jumpToDate,
+      loadItems: () async {
+        final rows = await Supabase.instance.client
+            .from('service_sessions')
+            .select('title, starts_at, ends_at, branches(name)')
+            .order('starts_at');
+
+        return rows.map((row) {
+          final start = DateTime.parse(row['starts_at'] as String).toUtc();
+          final end = DateTime.parse(row['ends_at'] as String).toUtc();
+          final branch = row['branches'];
+          final branchName = branch is Map
+              ? branch['name'] as String? ?? 'Church branch'
+              : 'Church branch';
+
+          return MemberSearchItem(
+            title: row['title'] as String? ?? 'Church service',
+            subtitle:
+                '${_formattedDate(start)} ${start.year}\n'
+                '${_time(start)}–${_time(end)} GMT · $branchName',
+            keywords: memberSearchDate(start),
+            onSelected: () => _jumpToDate(start),
+          );
+        }).toList();
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final horizontalPadding = width > 760 ? (width - 720) / 2 : 20.0;
+
     return Scaffold(
+      backgroundColor: const Color(0xFFEAF6FB),
       appBar: AppBar(
-        title: const Text(
-          'Events',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+        title: const Text('Events'),
+        backgroundColor: const Color(0xFFEAF6FB),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        actions: [
+          IconButton(
+            tooltip: 'Refresh calendar',
+            onPressed: _isLoading ? null : _loadServices,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          IconButton(
+            tooltip: 'Search events or dates',
+            onPressed: _openSearch,
+            icon: const Icon(Icons.search_rounded),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(
-            'Church Calendar',
-            style: Theme.of(context).textTheme.headlineSmall,
+      body: MemberPageBackground(
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPadding,
+            12,
+            horizontalPadding,
+            100,
           ),
-          const SizedBox(height: 6),
-          const Text(
-            'Tap a date to view upcoming events.',
-            style: TextStyle(color: AppColors.mutedText),
-          ),
-          const SizedBox(height: 20),
-          Card(
-            child: Padding(
+          children: [
+            const Text(
+              'Church calendar',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.6,
+                color: AppColors.darkText,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Find a service. Make time to connect.',
+              style: TextStyle(fontSize: 14, color: AppColors.mutedText),
+            ),
+            const SizedBox(height: 24),
+
+            Container(
               padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: const Color(0xFFE4EDF2)),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF153343).withValues(alpha: 0.035),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
               child: Column(
                 children: [
                   _CalendarHeader(
@@ -124,8 +255,9 @@ class _EventsPageState extends State<EventsPage> {
                     onPreviousMonth: () => _changeMonth(-1),
                     onNextMonth: () => _changeMonth(1),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
                   const _WeekdayLabels(),
+                  const SizedBox(height: 8),
                   _CalendarGrid(
                     displayedMonth: displayedMonth,
                     selectedDate: selectedDate,
@@ -135,18 +267,54 @@ class _EventsPageState extends State<EventsPage> {
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 28),
-          Text(
-            _formattedDate(selectedDate),
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 12),
-          if (selectedEvents.isEmpty)
-            const _NoEventsCard()
-          else
-            ...selectedEvents.map((event) => _EventCard(event: event)),
-        ],
+
+            const SizedBox(height: 12),
+            const Row(
+              children: [
+                Icon(Icons.circle, size: 6, color: AppColors.crossRed),
+                SizedBox(width: 6),
+                Text(
+                  'Scheduled service',
+                  style: TextStyle(fontSize: 11, color: AppColors.mutedText),
+                ),
+                Spacer(),
+                Text(
+                  'Times in GMT',
+                  style: TextStyle(fontSize: 11, color: AppColors.mutedText),
+                ),
+              ],
+            ),
+
+            const SizedBox(height: 28),
+            Text(
+              _formattedDate(selectedDate),
+              style: const TextStyle(
+                fontSize: 19,
+                height: 1.3,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                color: AppColors.darkText,
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            if (_isLoading)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_loadError != null)
+              TextButton.icon(
+                onPressed: _loadServices,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Could not load services. Retry'),
+              )
+            else if (selectedEvents.isEmpty)
+              const _NoEventsCard()
+            else
+              ...selectedEvents.map((event) => _EventCard(event: event)),
+          ],
+        ),
       ),
     );
   }
@@ -385,22 +553,67 @@ class _EventCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(16),
-        leading: Container(
-          width: 10,
-          height: 48,
-          decoration: BoxDecoration(
-            color: event.color,
-            borderRadius: BorderRadius.circular(8),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE4EDF2)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: event.color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(
+              Icons.church_outlined,
+              color: event.color == AppColors.accentYellow
+                  ? const Color(0xFFA77B08)
+                  : event.color,
+              size: 23,
+            ),
           ),
-        ),
-        title: Text(event.title),
-        subtitle: Text('${event.time} • ${event.location}'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () {},
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  event.title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.darkText,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  event.time,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.primaryBlue,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  event.location,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.mutedText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
