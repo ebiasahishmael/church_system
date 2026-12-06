@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -5,8 +7,8 @@ import '../../../../core/theme/app_colors.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../shared/widgets/announcement_image_preview.dart';
 import 'package:flutter/foundation.dart';
-
 import '../../../../core/utils/announcement_image_compressor.dart';
+import '../../../../core/services/r2_media_service.dart';
 
 class AdminAnnouncementsPage extends StatefulWidget {
   const AdminAnnouncementsPage({super.key});
@@ -15,7 +17,13 @@ class AdminAnnouncementsPage extends StatefulWidget {
   State<AdminAnnouncementsPage> createState() => _AdminAnnouncementsPageState();
 }
 
-class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
+class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage>
+    with WidgetsBindingObserver {
+  Timer? _refreshTimer;
+  bool _loadingAnnouncements = false;
+
+  final _searchController = TextEditingController();
+  String _announcementSearch = '';
   final _formKey = GlobalKey<FormState>();
   final _titleController = TextEditingController();
   final _messageController = TextEditingController();
@@ -36,18 +44,22 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
 
   Uint8List? _imageBytes;
   String? _imageName;
-  String? _imageMime;
-  String? _imageExtension;
   bool _pickingImage = false;
 
   late Future<List<Map<String, dynamic>>> _announcementsFuture;
 
   String? _editingId;
   String? _existingImagePath;
+  String? _existingImageBranchId;
+  String? _uploadedImageReference;
+  String? _uploadedImageBranchId;
+  bool _branchesReady = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _startAnnouncementRefresh();
     _branchesFuture = _loadBranches();
     _announcementsFuture = _loadAnnouncements();
   }
@@ -81,6 +93,7 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
 
     final rows = await query.order('name');
 
+    _branchesReady = true;
     _canPublishChurchWide = isSuperAdmin;
     _assignedBranchId = branchId;
 
@@ -93,6 +106,9 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _searchController.dispose();
     _titleController.dispose();
     _messageController.dispose();
     _locationController.dispose();
@@ -156,40 +172,54 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
 
     try {
       final image = await ImagePicker().pickImage(source: ImageSource.gallery);
-
       if (image == null) return;
 
       final originalBytes = await image.readAsBytes();
 
-      if (originalBytes.length > 5 * 1024 * 1024) {
-        throw StateError('Choose an original image smaller than 5 MB.');
+      final bytes = await compute(compressAnnouncementImage, originalBytes);
+
+      if (bytes.isEmpty || bytes.length > maxAnnouncementImageBytes) {
+        throw StateError('Could not reduce this image to 150 KB.');
       }
 
-      final compressedBytes = await compute(
-        compressAnnouncementImage,
-        originalBytes,
-      );
+      final jpeg =
+          bytes.length >= 3 &&
+          bytes[0] == 0xff &&
+          bytes[1] == 0xd8 &&
+          bytes[2] == 0xff;
+      const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+      final png =
+          bytes.length >= 8 &&
+          List.generate(
+            8,
+            (index) => bytes[index] == pngSignature[index],
+          ).every((match) => match);
+      final webp =
+          bytes.length >= 12 &&
+          String.fromCharCodes(bytes.sublist(0, 4)) == 'RIFF' &&
+          String.fromCharCodes(bytes.sublist(8, 12)) == 'WEBP';
+      if (!jpeg && !png && !webp) {
+        throw StateError('Choose a JPG, PNG, or WebP image.');
+      }
 
       if (!mounted) return;
-
       setState(() {
-        _imageBytes = compressedBytes;
+        _imageBytes = bytes;
         _imageName =
-            'Compressed image · '
-            '${(compressedBytes.length / 1000).toStringAsFixed(1)} KB';
-        _imageMime = 'image/jpeg';
-        _imageExtension = 'jpg';
+            '${image.name} · '
+            '${(bytes.length / 1024).toStringAsFixed(0)} KB';
+        _uploadedImageReference = null;
+        _uploadedImageBranchId = null;
         _imageController.clear();
       });
     } catch (error) {
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             error is StateError
                 ? error.message.toString()
-                : 'Could not process the image. Please try another.',
+                : 'Could not open the image. Please try another.',
           ),
         ),
       );
@@ -218,12 +248,88 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
     });
   }
 
-  Future<void> _publish() async {
-    if (_saving || !_formKey.currentState!.validate()) return;
+  String? _validateImage(String? value) {
+    if (_imageBytes != null) return null;
+
+    final text = value?.trim() ?? '';
+
+    if (text.isEmpty && (_existingImagePath?.trim().isNotEmpty ?? false)) {
+      return null;
+    }
+
+    final uri = Uri.tryParse(text);
+
+    if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      return 'Attach an image or enter a valid HTTPS image URL.';
+    }
+
+    return null;
+  }
+
+  String? _firstValidationError() {
+    if (_titleController.text.trim().isEmpty) {
+      return 'Please enter the announcement title.';
+    }
+
+    if (_messageController.text.trim().isEmpty) {
+      return 'Please enter the announcement message.';
+    }
+
+    if (_locationController.text.trim().isEmpty) {
+      return 'Please enter the announcement location.';
+    }
+
+    final imageError = _validateImage(_imageController.text);
+
+    if (imageError != null) {
+      return imageError;
+    }
 
     if (_date == null) {
+      return 'Please select the announcement date.';
+    }
+
+    return null;
+  }
+
+  Future<void> _publish() async {
+    if (_saving || _pickingImage || !_branchesReady) return;
+
+    final isValid = _formKey.currentState!.validate();
+    final firstError = _firstValidationError();
+
+    if (firstError != null) {
+      final messenger = ScaffoldMessenger.of(context);
+
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(SnackBar(content: Text(firstError)));
+
+      return;
+    }
+
+    if (!isValid) return;
+
+    final branchId = _branchId;
+    final editingId = _editingId;
+    final wasEditing = editingId != null;
+    final bytes = _imageBytes;
+    final enteredUrl = _imageController.text.trim();
+    var imagePath = enteredUrl.isNotEmpty
+        ? enteredUrl
+        : (_existingImagePath ?? '');
+
+    // An R2 image is scoped to its original audience. Re-upload when retargeting
+    // so a member of the new branch is not left with an inaccessible image.
+    if (bytes == null &&
+        enteredUrl.isEmpty &&
+        imagePath.startsWith('r2:') &&
+        branchId != _existingImageBranchId) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select the announcement date.')),
+        const SnackBar(
+          content: Text(
+            'Please attach the image again when changing its audience.',
+          ),
+        ),
       );
       return;
     }
@@ -235,109 +341,95 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
       _time.hour,
       _time.minute,
     );
+    final title = _titleController.text.trim();
+    final message = _messageController.text.trim();
+    final location = _locationController.text.trim();
 
+    FocusScope.of(context).unfocus();
     setState(() {
       _saving = true;
     });
 
     try {
-      String imagePath = _imageController.text.trim();
-
-      if (imagePath.isEmpty) {
-        imagePath = _existingImagePath ?? '';
+      if (bytes != null) {
+        // Reuse a completed upload if only the announcement database save failed.
+        if (_uploadedImageReference != null &&
+            _uploadedImageBranchId == branchId) {
+          imagePath = _uploadedImageReference!;
+        } else {
+          imagePath = await R2MediaService.uploadAnnouncementImage(
+            bytes: bytes,
+            branchId: branchId,
+          );
+          _uploadedImageReference = imagePath;
+          _uploadedImageBranchId = branchId;
+        }
       }
 
-      if (_imageBytes != null) {
-        final client = Supabase.instance.client;
-        final userId = client.auth.currentUser!.id;
-
-        final path =
-            '$userId/${DateTime.now().microsecondsSinceEpoch}.$_imageExtension';
-
-        await client.storage
-            .from('announcement-images')
-            .uploadBinary(
-              path,
-              _imageBytes!,
-              fileOptions: FileOptions(contentType: _imageMime, upsert: false),
-            );
-
-        imagePath = 'storage:$path';
-      }
       final values = {
-        'branch_id': _branchId,
-        'title': _titleController.text.trim(),
-        'message': _messageController.text.trim(),
-        'location': _locationController.text.trim(),
+        'branch_id': branchId,
+        'title': title,
+        'message': message,
+        'location': location,
         'image_path': imagePath,
         'starts_at': startsAt.toIso8601String(),
         'published': true,
       };
 
-      final wasEditing = _editingId != null;
-
-      if (wasEditing) {
-        final updated = await Supabase.instance.client
+      final client = Supabase.instance.client;
+      if (editingId != null) {
+        final updated = await client
             .from('announcements')
             .update(values)
-            .eq('id', _editingId!)
+            .eq('id', editingId)
             .select('id');
-
         if (updated.isEmpty) {
           throw StateError('The announcement could not be updated.');
         }
       } else {
-        await Supabase.instance.client.from('announcements').insert(values);
+        await client.from('announcements').insert(values);
       }
-
+      final imageCleaned = await R2MediaService.cleanupUnusedImages();
       if (!mounted) return;
-
       _clearForm();
-
       setState(() {
         _announcementsFuture = _loadAnnouncements();
       });
       _scrollToAnnouncements();
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            wasEditing
-                ? 'Announcement updated.'
-                : 'Announcement published successfully.',
+            (wasEditing
+                    ? 'Announcement updated.'
+                    : 'Announcement published successfully.') +
+                (imageCleaned ? '' : ' Image cleanup is pending.'),
           ),
         ),
       );
-
-      // if (!mounted) return;
-
-      // _titleController.clear();
-      // _messageController.clear();
-      // _locationController.clear();
-      // _imageController.clear();
-
-      setState(() {
-        _date = null;
-        _imageBytes = null;
-        _imageName = null;
-        _imageMime = null;
-        _imageExtension = null;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Announcement published successfully.')),
-      );
+    } on FunctionsHttpException catch (error) {
+      if (!mounted) return;
+      final details = error.details;
+      final message = details is Map && details['error'] is String
+          ? details['error'] as String
+          : 'Could not upload the image. Check the R2 function setup and retry.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     } on PostgrestException catch (error) {
       if (!mounted) return;
-
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not publish. Please try again.')),
+        SnackBar(
+          content: Text(
+            error is StateError
+                ? error.message.toString()
+                : 'Could not save the announcement. Please try again.',
+          ),
+        ),
       );
     } finally {
       if (mounted) {
@@ -348,13 +440,41 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
     }
   }
 
-  Future<List<Map<String, dynamic>>> _loadAnnouncements() async {
-    final rows = await Supabase.instance.client
-        .from('announcements')
-        .select('*, branches(name)')
-        .order('created_at', ascending: false);
+  void _startAnnouncementRefresh() {
+    _refreshTimer?.cancel();
+    _refreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+      _refreshAnnouncementList();
+    });
+  }
 
-    return List<Map<String, dynamic>>.from(rows);
+  void _refreshAnnouncementList() {
+    if (!mounted || _loadingAnnouncements || _saving || _pickingImage) return;
+    setState(() {
+      _announcementsFuture = _loadAnnouncements();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshAnnouncementList();
+      _startAnnouncementRefresh();
+    } else {
+      _refreshTimer?.cancel();
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _loadAnnouncements() async {
+    _loadingAnnouncements = true;
+    try {
+      final rows = await Supabase.instance.client
+          .from('announcements')
+          .select('*, branches(name)')
+          .order('created_at', ascending: false);
+      return List<Map<String, dynamic>>.from(rows);
+    } finally {
+      _loadingAnnouncements = false;
+    }
   }
 
   void _clearForm() {
@@ -366,13 +486,14 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
     setState(() {
       _editingId = null;
       _existingImagePath = null;
+      _existingImageBranchId = null;
       _branchId = _canPublishChurchWide ? null : _assignedBranchId;
       _date = null;
       _time = const TimeOfDay(hour: 7, minute: 0);
       _imageBytes = null;
+      _uploadedImageReference = null;
+      _uploadedImageBranchId = null;
       _imageName = null;
-      _imageMime = null;
-      _imageExtension = null;
     });
   }
 
@@ -386,6 +507,7 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
     setState(() {
       _editingId = announcement['id'] as String;
       _existingImagePath = imagePath;
+      _existingImageBranchId = announcement['branch_id'] as String?;
 
       _titleController.text = announcement['title'] as String;
       _messageController.text = announcement['message'] as String;
@@ -398,9 +520,9 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
       _time = TimeOfDay(hour: startsAt.hour, minute: startsAt.minute);
 
       _imageBytes = null;
+      _uploadedImageReference = null;
+      _uploadedImageBranchId = null;
       _imageName = null;
-      _imageMime = null;
-      _imageExtension = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
@@ -449,6 +571,7 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
       if (deleted.isEmpty) {
         throw StateError('The announcement could not be deleted.');
       }
+      final imageCleaned = await R2MediaService.cleanupUnusedImages();
 
       if (!mounted) return;
 
@@ -460,9 +583,15 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
         _announcementsFuture = _loadAnnouncements();
       });
 
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Announcement deleted.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            imageCleaned
+                ? 'Announcement deleted.'
+                : 'Announcement deleted. Image cleanup is pending.',
+          ),
+        ),
+      );
     } catch (_) {
       if (!mounted) return;
 
@@ -524,7 +653,7 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
                     }
 
                     return DropdownButtonFormField<String>(
-                      key: ValueKey('audience-$_editingId'),
+                      key: ValueKey('audience-$_editingId-$_branchId'),
                       initialValue: _canPublishChurchWide
                           ? (_branchId ?? 'all')
                           : _assignedBranchId,
@@ -556,12 +685,14 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _titleController,
+                  enabled: !_saving,
                   decoration: _decoration('Title'),
                   validator: _required,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _messageController,
+                  enabled: !_saving,
                   decoration: _decoration('Announcement message'),
                   minLines: 5,
                   maxLines: 10,
@@ -570,8 +701,15 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _locationController,
+                  enabled: !_saving,
                   decoration: _decoration('Location'),
-                  validator: _required,
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Please enter a location.';
+                    }
+
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -579,26 +717,9 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
                   enabled: !_saving && _imageBytes == null,
                   decoration: _decoration('Image URL').copyWith(
                     helperText:
-                        'Paste image https link or attach a JPG/PNG below.',
+                        'Attach a JPG/PNG/WebP. Know that images above 150 KB are compressed automatically.',
                   ),
-                  validator: (value) {
-                    if (_imageBytes != null) return null;
-
-                    if ((value?.trim().isEmpty ?? true) &&
-                        _existingImagePath != null) {
-                      return null;
-                    }
-
-                    final uri = Uri.tryParse(value?.trim() ?? '');
-
-                    if (uri == null ||
-                        uri.scheme != 'https' ||
-                        uri.host.isEmpty) {
-                      return 'Enter an HTTPS image URL or attach an image.';
-                    }
-
-                    return null;
-                  },
+                  validator: _validateImage,
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -611,7 +732,7 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
                       icon: const Icon(Icons.attach_file),
                       label: Text(
                         _pickingImage
-                            ? 'Processing Image...'
+                            ? 'Opening image...'
                             : _imageBytes == null
                             ? 'Attach image'
                             : 'Change image',
@@ -629,9 +750,9 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
                             : () {
                                 setState(() {
                                   _imageBytes = null;
+                                  _uploadedImageReference = null;
+                                  _uploadedImageBranchId = null;
                                   _imageName = null;
-                                  _imageMime = null;
-                                  _imageExtension = null;
                                 });
                               },
                         child: const Text('Remove attachment'),
@@ -657,7 +778,7 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
                   AnnouncementImagePreview(imagePath: _existingImagePath!),
                   const SizedBox(height: 8),
                   const Text(
-                    'Above is the uploaded image. Please attach another image or provide a new URL to replace image.',
+                    'This image will be kept unless you attach a replacement or enter a new URL.',
                     style: TextStyle(fontSize: 12, color: AppColors.mutedText),
                   ),
                 ],
@@ -725,7 +846,9 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
                 SizedBox(
                   height: 52,
                   child: FilledButton.icon(
-                    onPressed: _saving || _pickingImage ? null : _publish,
+                    onPressed: _saving || _pickingImage || !_branchesReady
+                        ? null
+                        : _publish,
                     icon: _saving
                         ? const SizedBox(
                             width: 18,
@@ -765,37 +888,66 @@ class _AdminAnnouncementsPageState extends State<AdminAnnouncementsPage> {
                         ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Refresh announcements',
-                      onPressed: _saving
-                          ? null
-                          : () {
-                              setState(() {
-                                _announcementsFuture = _loadAnnouncements();
-                              });
-                            },
-                      icon: const Icon(Icons.refresh),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
+                TextField(
+                  controller: _searchController,
+                  onChanged: (value) => setState(() {
+                    _announcementSearch = value.trim().toLowerCase();
+                  }),
+                  decoration: _decoration('Search announcements').copyWith(
+                    hintText: 'Title, message, location or branch',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: IconButton(
+                      tooltip: 'Clear search',
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _announcementSearch = '');
+                      },
+                      icon: const Icon(Icons.close),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 FutureBuilder<List<Map<String, dynamic>>>(
                   future: _announcementsFuture,
                   builder: (context, snapshot) {
-                    if (snapshot.connectionState != ConnectionState.done) {
+                    if (snapshot.connectionState != ConnectionState.done &&
+                        !snapshot.hasData) {
                       return const Center(child: CircularProgressIndicator());
                     }
 
                     if (snapshot.hasError) {
                       return const Text(
-                        'Could not load announcements. Tap refresh to retry.',
+                        'Could not load announcements. Retrying automatically.',
                       );
                     }
 
-                    final announcements = snapshot.data ?? [];
+                    final announcements = (snapshot.data ?? []).where((row) {
+                      if (_announcementSearch.isEmpty) return true;
+                      final branch = row['branches'];
+                      final audience = branch is Map
+                          ? branch['name']?.toString() ?? 'Church-wide'
+                          : 'Church-wide';
+                      return [
+                        row['title'],
+                        row['message'],
+                        row['location'],
+                        audience,
+                      ].any(
+                        (value) => (value?.toString() ?? '')
+                            .toLowerCase()
+                            .contains(_announcementSearch),
+                      );
+                    }).toList();
 
                     if (announcements.isEmpty) {
-                      return const Text('No announcements yet.');
+                      return Text(
+                        _announcementSearch.isEmpty
+                            ? 'No announcements yet.'
+                            : 'No announcements match your search.',
+                      );
                     }
 
                     return Column(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -12,6 +14,45 @@ class ServiceSessionsPage extends StatefulWidget {
 
 class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
   late Future<_SessionData> _pageFuture;
+  final _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  String _search = '';
+  String _status = 'upcoming';
+  DateTime? _filterDate;
+  int _page = 0;
+  static const _pageSize = 25;
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _searchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      _search = value.trim();
+      _page = 0;
+      _refresh();
+    });
+  }
+
+  Future<void> _pickFilterDate() async {
+    final today = DateTime.now().toUtc();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _filterDate ?? DateTime(today.year, today.month, today.day),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (date == null || !mounted) return;
+    _filterDate = DateTime.utc(date.year, date.month, date.day);
+    _status = 'all';
+    _page = 0;
+    _refresh();
+  }
 
   @override
   void initState() {
@@ -20,6 +61,10 @@ class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
   }
 
   Future<_SessionData> _loadPage() async {
+    final search = _search;
+    final status = _status;
+    final filterDate = _filterDate;
+    final page = _page;
     final supabase = Supabase.instance.client;
     final user = supabase.auth.currentUser;
 
@@ -42,24 +87,57 @@ class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
 
     var branchesQuery = supabase.from('branches').select('id, name');
 
-    var sessionsQuery = supabase
-        .from('service_sessions')
-        .select('id, branch_id, title, starts_at, ends_at, branches(name)')
-        .gte('ends_at', DateTime.now().toUtc().toIso8601String());
-
     if (!isSuperAdmin) {
       branchesQuery = branchesQuery.eq('id', branchId!);
-      sessionsQuery = sessionsQuery.eq('branch_id', branchId);
     }
+    final branches = List<Map<String, dynamic>>.from(
+      await branchesQuery.order('name'),
+    );
 
-    final results = await Future.wait([
-      branchesQuery.order('name'),
-      sessionsQuery.order('starts_at'),
-    ]);
+    var query = supabase
+        .from('service_sessions')
+        .select('id, branch_id, title, starts_at, ends_at, branches(name)');
+    if (!isSuperAdmin) query = query.eq('branch_id', branchId!);
 
+    final now = DateTime.now().toUtc().toIso8601String();
+    if (status == 'upcoming') {
+      query = query.gt('ends_at', now);
+    } else if (status == 'past') {
+      query = query.lte('ends_at', now);
+    }
+    final day = filterDate;
+    if (day != null) {
+      query = query
+          .gte('starts_at', day.toIso8601String())
+          .lt('starts_at', day.add(const Duration(days: 1)).toIso8601String());
+    }
+    if (search.isNotEmpty) {
+      final matchingBranchIds = branches
+          .where(
+            (b) => (b['name'] as String).toLowerCase().contains(
+              search.toLowerCase(),
+            ),
+          )
+          .map((b) => b['id'] as String)
+          .toList();
+      // Quote the filter value so punctuation remains search text.
+      final escaped = search.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
+      final filters = ['title.ilike."%$escaped%"'];
+      if (matchingBranchIds.isNotEmpty) {
+        filters.add('branch_id.in.(${matchingBranchIds.join(',')})');
+      }
+      query = query.or(filters.join(','));
+    }
+    final rows = List<Map<String, dynamic>>.from(
+      await query
+          .order('starts_at', ascending: status != 'past')
+          .order('id')
+          .range(page * _pageSize, (page + 1) * _pageSize),
+    );
     return _SessionData(
-      branches: List<Map<String, dynamic>>.from(results[0]),
-      sessions: List<Map<String, dynamic>>.from(results[1]),
+      branches: branches,
+      sessions: rows.take(_pageSize).toList(),
+      hasNext: rows.length > _pageSize,
     );
   }
 
@@ -162,22 +240,6 @@ class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      floatingActionButton: FutureBuilder<_SessionData>(
-        future: _pageFuture,
-        builder: (context, snapshot) {
-          final branches = snapshot.data?.branches ?? [];
-
-          return FloatingActionButton.extended(
-            onPressed: branches.isEmpty
-                ? null
-                : () => _openCreateSession(branches),
-            backgroundColor: AppColors.primaryBlue,
-            foregroundColor: Colors.white,
-            icon: const Icon(Icons.add),
-            label: const Text('Schedule service'),
-          );
-        },
-      ),
       body: FutureBuilder<_SessionData>(
         future: _pageFuture,
         builder: (context, snapshot) {
@@ -200,15 +262,30 @@ class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
               await _pageFuture;
             },
             child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(28),
               children: [
-                const Text(
-                  'Service sessions',
-                  style: TextStyle(
-                    color: Color(0xFF173042),
-                    fontSize: 28,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Service sessions',
+                        style: TextStyle(
+                          color: Color(0xFF173042),
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    FilledButton.icon(
+                      onPressed: data.branches.isEmpty
+                          ? null
+                          : () => _openCreateSession(data.branches),
+                      icon: const Icon(Icons.add, size: 19),
+                      label: const Text('Schedule service'),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 const Text(
@@ -241,12 +318,83 @@ class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
                   ),
                 ),
                 const SizedBox(height: 24),
+                TextField(
+                  controller: _searchController,
+                  onChanged: _searchChanged,
+                  decoration: InputDecoration(
+                    hintText: 'Search service title or branch',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: IconButton(
+                      tooltip: 'Clear search',
+                      onPressed: () {
+                        _searchDebounce?.cancel();
+                        _searchController.clear();
+                        _search = '';
+                        _page = 0;
+                        _refresh();
+                      },
+                      icon: const Icon(Icons.close),
+                    ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ...const {
+                      'upcoming': 'Upcoming',
+                      'past': 'Past',
+                      'all': 'All',
+                    }.entries.map(
+                      (entry) => ChoiceChip(
+                        label: Text(entry.value),
+                        selected: _status == entry.key,
+                        onSelected: (_) {
+                          _status = entry.key;
+                          _page = 0;
+                          _refresh();
+                        },
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _pickFilterDate,
+                      icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                      label: Text(
+                        _filterDate == null
+                            ? 'Filter by date'
+                            : '${_filterDate!.day}/${_filterDate!.month}/${_filterDate!.year}',
+                      ),
+                    ),
+                    if (_filterDate != null)
+                      TextButton(
+                        onPressed: () {
+                          _filterDate = null;
+                          _page = 0;
+                          _refresh();
+                        },
+                        child: const Text('Clear date'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Times and dates use Ghana time (GMT). Upcoming includes active services.',
+                  style: TextStyle(color: AppColors.mutedText, fontSize: 12),
+                ),
+                const SizedBox(height: 20),
                 if (sessions.isEmpty)
                   const Center(
                     child: Padding(
                       padding: EdgeInsets.all(40),
                       child: Text(
-                        'No upcoming service sessions yet.',
+                        'No services match these filters.',
                         style: TextStyle(color: Color(0xFF62747D)),
                       ),
                     ),
@@ -333,6 +481,35 @@ class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
                       ),
                     );
                   }),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _page == 0
+                          ? null
+                          : () {
+                              _page--;
+                              _refresh();
+                            },
+                      icon: const Icon(Icons.chevron_left),
+                      label: const Text('Previous'),
+                    ),
+                    Text('Page ${_page + 1}'),
+                    OutlinedButton.icon(
+                      onPressed: !data.hasNext
+                          ? null
+                          : () {
+                              _page++;
+                              _refresh();
+                            },
+                      icon: const Icon(Icons.chevron_right),
+                      label: const Text('Next'),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 90),
               ],
             ),
@@ -344,7 +521,13 @@ class _ServiceSessionsPageState extends State<ServiceSessionsPage> {
 }
 
 class _SessionData {
-  const _SessionData({required this.branches, required this.sessions});
+  const _SessionData({
+    required this.branches,
+    required this.sessions,
+    required this.hasNext,
+  });
+
+  final bool hasNext;
 
   final List<Map<String, dynamic>> branches;
   final List<Map<String, dynamic>> sessions;
@@ -376,7 +559,6 @@ class _CreateServiceSessionDialogState
   TimeOfDay _endTime = const TimeOfDay(hour: 9, minute: 30);
   bool _isSaving = false;
 
-  @override
   @override
   void initState() {
     super.initState();
@@ -411,7 +593,7 @@ class _CreateServiceSessionDialogState
       lastDate: DateTime(2100),
     );
 
-    if (date == null) return;
+    if (date == null || !mounted) return;
 
     setState(() {
       _selectedDate = DateTime.utc(date.year, date.month, date.day);
@@ -424,7 +606,7 @@ class _CreateServiceSessionDialogState
       initialTime: _startTime,
     );
 
-    if (time == null) return;
+    if (time == null || !mounted) return;
 
     setState(() {
       _startTime = time;
@@ -434,7 +616,7 @@ class _CreateServiceSessionDialogState
   Future<void> _pickEndTime() async {
     final time = await showTimePicker(context: context, initialTime: _endTime);
 
-    if (time == null) return;
+    if (time == null || !mounted) return;
 
     setState(() {
       _endTime = time;
@@ -494,9 +676,17 @@ class _CreateServiceSessionDialogState
     } on PostgrestException catch (error) {
       if (!mounted) return;
 
+      final message = error.code == '23P01'
+          ? 'This branch already has a service during those times. '
+                'Choose another time.'
+          : error.code == '23514'
+          ? 'Please select a branch and valid service times. '
+                'The ending time must be after the starting time.'
+          : error.message;
+
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      ).showSnackBar(SnackBar(content: Text(message)));
     } finally {
       if (mounted) {
         setState(() {
@@ -606,7 +796,7 @@ class _CreateServiceSessionDialogState
                     color: Colors.white,
                   ),
                 )
-              : const Text('Schedule'),
+              : Text(widget.session == null ? 'Schedule' : 'Save changes'),
         ),
       ],
     );

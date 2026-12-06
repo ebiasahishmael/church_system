@@ -10,7 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   http: ^1.6.0
-  mobile_scanner: ^7.4.0 
+  mobile_scanner: ^7.5.0 
   share_plus: ^13.3.0
   supabase_flutter: ^2.18.0
   url_launcher: ^6.3.3
@@ -18,6 +18,11 @@ dependencies:
   image: ^4.12.0
   html: ^0.15.7
   uuid: ^4.6.0
+  qr_flutter: ^4.1.0
+  file_selector: ^1.1.0
+  web: ^1.1.1
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
 
 dev_dependencies:
   flutter_test:
@@ -31,6 +36,7 @@ flutter:
   assets:
     - assets/images/
     - assets/images/verse_backgrounds/
+    - assets/forms/
 
 flutter_launcher_icons:
   android: true

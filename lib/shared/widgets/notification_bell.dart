@@ -15,6 +15,9 @@ class NotificationBell extends StatefulWidget {
 class _NotificationBellState extends State<NotificationBell>
     with WidgetsBindingObserver {
   Timer? _timer;
+  StreamSubscription<void>? _subscription;
+  bool _pending = false;
+  bool _foreground = true;
   int _unreadCount = 0;
   bool _isLoading = false;
 
@@ -22,6 +25,11 @@ class _NotificationBellState extends State<NotificationBell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _subscription = NotificationService.changes.listen((_) {
+      unawaited(_refresh());
+    });
     _refresh();
     _startTimer();
   }
@@ -33,7 +41,8 @@ class _NotificationBellState extends State<NotificationBell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
       _refresh();
       _startTimer();
     } else {
@@ -42,11 +51,17 @@ class _NotificationBellState extends State<NotificationBell>
   }
 
   Future<void> _refresh() async {
-    if (_isLoading) return;
+    if (!mounted || !_foreground) return;
+    if (_isLoading) {
+      _pending = true;
+      return;
+    }
     _isLoading = true;
 
     try {
-      final notifications = await NotificationService.load();
+      final notifications = await NotificationService.load().timeout(
+        const Duration(seconds: 15),
+      );
 
       if (!mounted) return;
 
@@ -59,6 +74,10 @@ class _NotificationBellState extends State<NotificationBell>
       // The notification screen provides a retry action if loading fails.
     } finally {
       _isLoading = false;
+      if (_pending && mounted) {
+        _pending = false;
+        unawaited(_refresh());
+      }
     }
   }
 
@@ -74,6 +93,7 @@ class _NotificationBellState extends State<NotificationBell>
   @override
   void dispose() {
     _timer?.cancel();
+    _subscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

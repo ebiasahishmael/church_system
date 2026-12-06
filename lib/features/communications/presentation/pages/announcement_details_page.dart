@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/services/r2_media_service.dart';
 import '../../../../shared/models/church_announcement.dart';
 import '../../../../shared/widgets/member_page_background.dart';
 
@@ -37,12 +38,12 @@ class _AnnouncementDetailsPageState extends State<AnnouncementDetailsPage> {
     if (row == null) return null;
 
     final data = Map<String, dynamic>.from(row);
-    final imagePath = data['image_path'] as String;
-
-    if (imagePath.startsWith('storage:')) {
-      data['image_path'] = await client.storage
-          .from('announcement-images')
-          .createSignedUrl(imagePath.substring('storage:'.length), 3600);
+    final imagePath = data['image_path'] as String? ?? '';
+    try {
+      data['image_path'] = await R2MediaService.resolveImagePath(imagePath);
+    } catch (_) {
+      // Keep the announcement text accessible even if an image link fails.
+      data['image_path'] = '';
     }
 
     return ChurchAnnouncement.fromMap(data);

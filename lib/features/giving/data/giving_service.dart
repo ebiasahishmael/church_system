@@ -74,7 +74,7 @@ class GivingService {
         .select()
         .eq('member_id', _client.auth.currentUser!.id)
         .order('created_at', ascending: false)
-        .limit(50);
+        .limit(15);
 
     return List<Map<String, dynamic>>.from(rows);
   }

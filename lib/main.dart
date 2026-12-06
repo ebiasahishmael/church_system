@@ -1,14 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-
 import 'app.dart';
-import 'core/constants/supabase_config.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(
-    url: SupabaseConfig.projectUrl,
-    publishableKey: SupabaseConfig.publishableKey,
-  );
+  // Draw Flutter's loading screen before starting Supabase.
   runApp(const MiracleMannaApp());
 }

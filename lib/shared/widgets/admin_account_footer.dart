@@ -1,6 +1,7 @@
+import '../../features/auth/presentation/pages/password_editor_page.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../features/profile/data/avatar_service.dart';
+import '../../core/services/avatar_service.dart';
 import '../../core/theme/app_colors.dart';
 
 class AdminAccountFooter extends StatefulWidget {
@@ -153,18 +154,39 @@ class _AdminAccountFooterState extends State<AdminAccountFooter> {
             },
           ),
           const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+              onPressed: _signingOut
+                  ? null
+                  : () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => const PasswordEditorPage(),
+                      ),
+                    ),
+              icon: const Icon(Icons.lock_outline, size: 20),
+              label: const Text('Change password'),
+            ),
+          ),
           Padding(
-            padding: const EdgeInsets.only(left: 52),
+            padding: EdgeInsets.zero,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: _signingOut ? null : _signOut,
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  alignment: Alignment.centerLeft,
+              widthFactor: null,
+              child: SizedBox(
+                width: double.infinity,
+                child: TextButton.icon(
+                  onPressed: _signingOut ? null : _signOut,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44),
+                    backgroundColor: const Color(0xFFEAF6FB),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    alignment: Alignment.centerLeft,
+                  ),
+                  icon: const Icon(Icons.logout, size: 20),
+                  label: Text(_signingOut ? 'Signing out...' : 'Sign out'),
                 ),
-                icon: const Icon(Icons.logout, size: 20),
-                label: Text(_signingOut ? 'Signing out...' : 'Sign out'),
               ),
             ),
           ),

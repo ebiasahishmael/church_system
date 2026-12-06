@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "268116028351",
+    "project_id": "miracle-manna-church",
+    "storage_bucket": "miracle-manna-church.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:268116028351:android:67422004b948154780cf0a",
+        "android_client_info": {
+          "package_name": "com.example.miracle_manna"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAvMoh9vwJz2wlTZkZtBq7EaXII0MN57ek"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

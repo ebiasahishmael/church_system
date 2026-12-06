@@ -1,3 +1,4 @@
+import '../../../auth/presentation/pages/password_editor_page.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -8,7 +9,7 @@ import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
 
-import '../../data/avatar_service.dart';
+import '../../../../core/services/avatar_service.dart';
 import 'edit_personal_profile_page.dart';
 import '../../../../shared/widgets/member_page_background.dart';
 
@@ -56,13 +57,29 @@ class _ProfilePageState extends State<ProfilePage> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Profile photo updated.')));
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
 
+      String message;
+
+      if (error is FunctionsHttpException) {
+        final details = error.details;
+
+        final serverMessage = details is Map
+            ? details['error'] ?? details['message']
+            : details;
+
+        message =
+            'Photo upload failed (${error.status}): '
+            '${serverMessage ?? error.reasonPhrase ?? 'Unknown server error'}';
+      } else if (error is StateError) {
+        message = error.message.toString();
+      } else {
+        message = error.toString();
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('We could not update your profile photo. Try again.'),
-        ),
+        SnackBar(content: Text(message), duration: const Duration(seconds: 15)),
       );
     } finally {
       if (mounted) {
@@ -434,6 +451,21 @@ class _ProfilePageState extends State<ProfilePage> {
                         title: const Text('Edit attendance profile'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => _openProfileSetup(profile),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.lock_outline,
+                          color: AppColors.primaryBlue,
+                        ),
+                        title: const Text('Change password'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => const PasswordEditorPage(),
+                          ),
+                        ),
                       ),
                       const Divider(height: 1),
                       ListTile(

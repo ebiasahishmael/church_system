@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../data/attendance_overview_service.dart';
+import '../widgets/attendance_register_table.dart';
 
 class AdminAttendancePage extends StatefulWidget {
   const AdminAttendancePage({super.key});
@@ -12,7 +13,7 @@ class AdminAttendancePage extends StatefulWidget {
 
 class _AdminAttendancePageState extends State<AdminAttendancePage> {
   _AttendancePeriod selectedPeriod = _AttendancePeriod.week;
-  DateTime selectedDate = DateTime.now();
+  DateTime selectedDate = DateTime.now().toUtc();
 
   late Future<_AttendanceDashboardData> _attendanceFuture;
 
@@ -92,6 +93,7 @@ class _AdminAttendancePageState extends State<AdminAttendancePage> {
     if (pickedDate != null) {
       setState(() {
         selectedDate = pickedDate;
+        _attendanceFuture = _loadAttendance();
       });
     }
   }
@@ -265,6 +267,7 @@ class _AdminAttendancePageState extends State<AdminAttendancePage> {
                     onSelectionChanged: (selection) {
                       setState(() {
                         selectedPeriod = selection.first;
+                        _attendanceFuture = _loadAttendance();
                       });
                     },
                   ),
@@ -376,6 +379,15 @@ class _AdminAttendancePageState extends State<AdminAttendancePage> {
                     ),
                   ),
                 ),
+              ),
+              const SizedBox(height: 24),
+              AttendanceRegisterTable(
+                key: ValueKey(
+                  '${_reportStart.toIso8601String()}/${_reportEnd.toIso8601String()}',
+                ),
+                start: _reportStart,
+                end: _reportEnd,
+                periodLabel: reportingPeriod,
               ),
               const SizedBox(height: 24),
               Card(

@@ -1,7 +1,10 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import 'forgot_password_page.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
@@ -18,6 +21,21 @@ class _AuthPageState extends State<AuthPage> {
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
+  StreamSubscription<AuthState>? _authSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen(
+      (_) {},
+      onError: (Object error, StackTrace stack) {
+        if (mounted) {
+          _showMessage('Sign-in was not completed. Please try again.');
+        }
+      },
+    );
+  }
+
   bool _isSignUp = false;
   bool _isLoading = false;
   bool _obscurePassword = true;
@@ -26,6 +44,7 @@ class _AuthPageState extends State<AuthPage> {
 
   @override
   void dispose() {
+    _authSubscription?.cancel();
     _fullNameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
@@ -35,7 +54,6 @@ class _AuthPageState extends State<AuthPage> {
 
   Future<void> _submit() async {
     if (_isLoading) return;
-    if (!_formKey.currentState!.validate()) return;
     if (!_formKey.currentState!.validate()) return;
 
     if (_isSignUp && !_acceptedTerms) {
@@ -85,10 +103,46 @@ class _AuthPageState extends State<AuthPage> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _showSocialMessage(String provider) {
-    _showMessage(
-      '$provider sign-in will be available after its Supabase provider is configured.',
-    );
+  Future<void> _signInWithProvider(OAuthProvider provider) async {
+    if (_isLoading) return;
+    if (_isSignUp && !_acceptedTerms) {
+      _showMessage('Please accept the Terms and Privacy Policy.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _isLoading = true);
+    try {
+      // On web, return to this origin without retaining any callback tokens.
+      final redirect = kIsWeb
+          ? '${Uri.base.origin}${Uri.base.path}'
+          : 'com.miraclemanna.church://login-callback/';
+      final opened = await Supabase.instance.client.auth.signInWithOAuth(
+        provider,
+        redirectTo: redirect,
+        authScreenLaunchMode: LaunchMode.externalApplication,
+        queryParams: provider == OAuthProvider.google
+            ? {'prompt': 'select_account'}
+            : null,
+      );
+      if (!opened && mounted) {
+        _showMessage('Could not open sign-in. Please try again.');
+      }
+      // AuthGate handles the authenticated session after the callback.
+    } on AuthException catch (error) {
+      if (mounted) {
+        _showMessage(error.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage(
+          'Could not start sign-in. Check your connection and try again.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
 
   @override
@@ -217,6 +271,27 @@ class _AuthPageState extends State<AuthPage> {
                             },
                           ),
 
+                          if (!_isSignUp)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: _isLoading
+                                    ? null
+                                    : () {
+                                        Navigator.of(context).push<void>(
+                                          MaterialPageRoute(
+                                            builder: (_) => ForgotPasswordPage(
+                                              initialEmail: _emailController
+                                                  .text
+                                                  .trim(),
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                child: const Text('Forgot password?'),
+                              ),
+                            ),
+
                           if (_isSignUp) ...[
                             const SizedBox(height: 14),
                             _label('Confirm password'),
@@ -329,7 +404,11 @@ class _AuthPageState extends State<AuthPage> {
                                     width: 21,
                                     height: 21,
                                   ),
-                                  onPressed: () => _showSocialMessage('Google'),
+                                  onPressed: _isLoading
+                                      ? null
+                                      : () => _signInWithProvider(
+                                          OAuthProvider.google,
+                                        ),
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -337,7 +416,11 @@ class _AuthPageState extends State<AuthPage> {
                                 child: _SocialButton(
                                   label: 'Apple',
                                   icon: const Icon(Icons.apple, size: 21),
-                                  onPressed: () => _showSocialMessage('Apple'),
+                                  onPressed: _isLoading
+                                      ? null
+                                      : () => _signInWithProvider(
+                                          OAuthProvider.apple,
+                                        ),
                                 ),
                               ),
                             ],
@@ -450,7 +533,7 @@ class _SocialButton extends StatelessWidget {
 
   final String label;
   final Widget icon;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {

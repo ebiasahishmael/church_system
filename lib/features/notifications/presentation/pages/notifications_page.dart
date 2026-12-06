@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -14,17 +15,86 @@ class NotificationsPage extends StatefulWidget {
   State<NotificationsPage> createState() => _NotificationsPageState();
 }
 
-class _NotificationsPageState extends State<NotificationsPage> {
+class _NotificationsPageState extends State<NotificationsPage>
+    with WidgetsBindingObserver {
   late Future<List<Map<String, dynamic>>> _future;
+  Timer? _refreshTimer;
+  StreamSubscription<void>? _subscription;
+  bool _pendingRealtime = false;
+  bool _foreground = true;
+  bool _loading = true;
+  bool _opening = false;
+  int _loadVersion = 0;
 
   @override
   void initState() {
     super.initState();
-    _future = NotificationService.load();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _subscription = NotificationService.changes.listen((_) {
+      _pendingRealtime = true;
+      _refreshAutomatically();
+    });
+    _future = _loadNotifications();
+    _startAutoRefresh();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadNotifications() async {
+    final version = ++_loadVersion;
+    _loading = true;
+    try {
+      return await NotificationService.load().timeout(
+        const Duration(seconds: 15),
+      );
+    } finally {
+      if (mounted && version == _loadVersion) {
+        setState(() => _loading = false);
+        if (_pendingRealtime) {
+          scheduleMicrotask(_refreshAutomatically);
+        }
+      }
+    }
+  }
+
+  void _startAutoRefresh() {
+    _refreshTimer?.cancel();
+    if (!_foreground) return;
+    _refreshTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _refreshAutomatically(),
+    );
+  }
+
+  void _refreshAutomatically() {
+    if (!mounted || !_foreground || _loading || _opening || _markingAll) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    _pendingRealtime = false;
+    // The FutureBuilder displays load failures and the timer retries later.
+    unawaited(_refresh().catchError((Object _) {}));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      _startAutoRefresh();
+      _refreshAutomatically();
+    } else {
+      _refreshTimer?.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _refreshTimer?.cancel();
+    _subscription?.cancel();
+    super.dispose();
   }
 
   Future<void> _refresh() async {
-    final request = NotificationService.load();
+    final request = _loadNotifications();
 
     setState(() {
       _future = request;
@@ -34,6 +104,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 
   Future<void> _open(Map<String, dynamic> notification) async {
+    if (_opening || _markingAll) return;
+    setState(() => _opening = true);
     try {
       Widget destination;
 
@@ -68,7 +140,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
         );
       }
 
-      await NotificationService.markRead(notification['id'] as String);
+      await NotificationService.markRead(
+        notification['id'] as String,
+        updatedAt: notification['updated_at'] as String,
+      );
 
       if (!mounted) return;
 
@@ -86,6 +161,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
           content: Text('Could not open the notification. Please try again.'),
         ),
       );
+    } finally {
+      if (mounted) setState(() => _opening = false);
     }
   }
 
@@ -146,7 +223,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
         actions: [
           IconButton(
             tooltip: 'Mark all as read',
-            onPressed: _markingAll ? null : _markAllRead,
+            onPressed: _markingAll || _loading || _opening
+                ? null
+                : _markAllRead,
             icon: _markingAll
                 ? const SizedBox(
                     width: 18,
@@ -155,11 +234,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   )
                 : const Icon(Icons.done_all_rounded),
           ),
-          IconButton(
-            tooltip: 'Refresh notifications',
-            onPressed: _markingAll ? null : _refresh,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
           const SizedBox(width: 4),
         ],
       ),
@@ -167,7 +241,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
         child: FutureBuilder<List<Map<String, dynamic>>>(
           future: _future,
           builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
+            final updating = snapshot.connectionState != ConnectionState.done;
+            if (updating && !snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
 
@@ -197,6 +272,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
                   40,
                 ),
                 children: [
+                  if (updating)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: LinearProgressIndicator(),
+                    ),
                   const Text(
                     'Your church updates',
                     style: TextStyle(
@@ -281,7 +361,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
-                          onTap: () => _open(notification),
+                          onTap: _loading || _opening || _markingAll
+                              ? null
+                              : () => _open(notification),
                           child: Padding(
                             padding: const EdgeInsets.all(18),
                             child: Row(

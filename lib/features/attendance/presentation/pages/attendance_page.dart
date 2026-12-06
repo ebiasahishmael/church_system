@@ -19,29 +19,41 @@ class _AttendancePageState extends State<AttendancePage> {
   bool isCheckedIn = false;
   String? checkedInBranch;
 
-  final Map<String, String> branchCodes = const {
-    'mmc://attendance/kumasi': 'Kumasi Branch',
-    'mmc://attendance/sunyani': 'Sunyani Branch',
-    'mmc://attendance/accra': 'Accra Branch',
-  };
+  String? _branchCodeFromQr(String value) {
+    final uri = Uri.tryParse(value.trim());
+    if (uri == null ||
+        uri.scheme.toLowerCase() != 'mmc' ||
+        uri.host.toLowerCase() != 'attendance' ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasPort ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        uri.pathSegments.length != 1) {
+      return null;
+    }
+    final code = uri.pathSegments.single.toLowerCase();
+    if (code.length < 2 ||
+        code.length > 40 ||
+        !RegExp(r'^[a-z0-9]+(-[a-z0-9]+)*$').hasMatch(code)) {
+      return null;
+    }
+    return code;
+  }
 
   Future<void> _scanAttendanceCode() async {
+    if (!mounted) return;
     final scannedCode = await Navigator.push<String>(
       context,
-      MaterialPageRoute(builder: (context) => const QrScannerPage()),
+      MaterialPageRoute(builder: (_) => const QrScannerPage()),
     );
+    if (scannedCode == null || !mounted) return;
 
-    if (scannedCode == null || !mounted) {
-      return;
-    }
-
-    final branchName = branchCodes[scannedCode.toLowerCase()];
-
-    if (branchName == null) {
+    final branchCode = _branchCodeFromQr(scannedCode);
+    if (branchCode == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'This is not a Miracle Manna Church attendance QR code.',
+            'This is not a valid Miracle Manna Church attendance QR code.',
           ),
         ),
       );
@@ -49,18 +61,34 @@ class _AttendancePageState extends State<AttendancePage> {
     }
 
     try {
-      final branchCode = scannedCode.toLowerCase().split('/').last;
+      final client = Supabase.instance.client;
+      // Validate against the current database rather than a fixed branch list.
+      final branch = await client
+          .from('branches')
+          .select('name')
+          .eq('code', branchCode)
+          .maybeSingle();
+      if (!mounted) return;
+      if (branch == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'This branch could not be found. Please speak to an administrator.',
+            ),
+          ),
+        );
+        return;
+      }
+      final branchName = branch['name'] as String? ?? 'Church branch';
 
-      final response = await Supabase.instance.client.rpc(
+      // The server remains responsible for profile, service, and duplicate checks.
+      final response = await client.rpc(
         'record_qr_attendance',
         params: {'p_branch_code': branchCode},
       );
-
       final result = Map<String, dynamic>.from(response as Map);
-
+      if (!mounted) return;
       if (result['success'] != true) {
-        if (!mounted) return;
-
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -70,14 +98,10 @@ class _AttendancePageState extends State<AttendancePage> {
         );
         return;
       }
-
-      if (!mounted) return;
-
       setState(() {
         isCheckedIn = true;
         checkedInBranch = branchName;
       });
-
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -88,7 +112,6 @@ class _AttendancePageState extends State<AttendancePage> {
       );
     } catch (_) {
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('We could not record attendance. Please try again.'),

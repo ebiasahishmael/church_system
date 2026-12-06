@@ -1,33 +1,110 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/routing/responsive_app_shell.dart';
 import '../../../profile/presentation/pages/profile_setup_page.dart';
 import 'auth_page.dart';
+import 'forgot_password_page.dart';
+import 'password_editor_page.dart';
 import 'package:flutter/foundation.dart';
 import '../../../splash/presentation/pages/splash_page.dart';
 
-class AuthGate extends StatelessWidget {
+class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> {
+  StreamSubscription<AuthState>? _subscription;
+  bool _recovering = false;
+  bool _callbackFailed = false;
+  String? _recoveryUser;
+
+  @override
+  void initState() {
+    super.initState();
+    // The installed SDK replays auth events, including a cold-start recovery.
+    _subscription = Supabase.instance.client.auth.onAuthStateChange.listen(
+      (state) {
+        if (!mounted) return;
+        if (state.event == AuthChangeEvent.passwordRecovery &&
+            state.session != null) {
+          setState(() {
+            _recovering = true;
+            _callbackFailed = false;
+            _recoveryUser = state.session!.user.id;
+          });
+          _returnToRoot();
+        } else {
+          setState(() {
+            if (state.session == null ||
+                (_recoveryUser != null &&
+                    state.session!.user.id != _recoveryUser)) {
+              _recovering = false;
+              _recoveryUser = null;
+            }
+          });
+        }
+        if (state.event == AuthChangeEvent.signedOut) {
+          _returnToRoot();
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!mounted) return;
+        if (error is AuthException &&
+            const {
+              'otp_expired',
+              'flow_state_not_found',
+              'flow_state_expired',
+              'bad_code_verifier',
+            }.contains(error.code)) {
+          setState(() {
+            _callbackFailed = true;
+            _recovering = false;
+          });
+          _returnToRoot();
+        }
+      },
+    );
+  }
+
+  void _returnToRoot() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+    });
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final supabase = Supabase.instance.client;
-
-    return StreamBuilder<AuthState>(
-      stream: supabase.auth.onAuthStateChange,
-      builder: (context, snapshot) {
-        final session = snapshot.data?.session ?? supabase.auth.currentSession;
-
-        if (session == null) {
-          return const AuthPage();
-        }
-
-        return _ProfileGate(
-          key: ValueKey(session.user.id),
-          userId: session.user.id,
-        );
-      },
+    final session = Supabase.instance.client.auth.currentSession;
+    if (_callbackFailed) {
+      return ForgotPasswordPage(
+        initialError:
+            'This link has expired, was already used, or could not be verified. Request a new email, or use the email code.',
+        onCancel: () => setState(() => _callbackFailed = false),
+      );
+    }
+    if (_recovering && session != null && session.user.id == _recoveryUser) {
+      return PasswordEditorPage(
+        recovery: true,
+        onCompleted: () => setState(() {
+          _recovering = false;
+          _recoveryUser = null;
+        }),
+      );
+    }
+    if (session == null) return const AuthPage();
+    return _ProfileGate(
+      key: ValueKey(session.user.id),
+      userId: session.user.id,
     );
   }
 }

@@ -1,7 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/services/avatar_service.dart';
+import '../../../../core/services/manual_member_service.dart';
+import '../../../../core/services/r2_media_service.dart';
+import 'manual_member_dialog.dart';
+import '../../printing/member_print_platform.dart';
+import '../../printing/member_print_report.dart';
+import '../../printing/member_print_service.dart';
 
 class MembersPage extends StatefulWidget {
   const MembersPage({super.key});
@@ -19,6 +28,7 @@ class _MembersPageState extends State<MembersPage> {
 
   String _search = '';
   int _page = 0;
+  bool _printingMembers = false;
 
   @override
   void initState() {
@@ -33,10 +43,8 @@ class _MembersPageState extends State<MembersPage> {
   }
 
   Future<List<Map<String, dynamic>>> _load() async {
-    final client = Supabase.instance.client;
-
-    final response = await client.rpc(
-      'list_management_members',
+    final response = await Supabase.instance.client.rpc(
+      'list_church_members',
       params: {
         'p_search': _search,
         'p_offset': _page * _pageSize,
@@ -45,24 +53,12 @@ class _MembersPageState extends State<MembersPage> {
     );
 
     final members = List<Map<String, dynamic>>.from(response as List);
-
     return Future.wait(
       members.map((member) async {
         final data = Map<String, dynamic>.from(member);
-        final path = data['avatar_path'] as String?;
-
-        data['avatar_url'] = null;
-
-        if (path != null && path.trim().isNotEmpty) {
-          try {
-            data['avatar_url'] = await client.storage
-                .from('avatars')
-                .createSignedUrl(path, 3600);
-          } catch (_) {
-            // Keep initials if the photo cannot be loaded.
-          }
-        }
-
+        data['avatar_url'] = await AvatarService.getAvatarUrl(
+          data['avatar_path'] as String?,
+        );
         return data;
       }),
     );
@@ -209,10 +205,7 @@ class _MembersPageState extends State<MembersPage> {
                 ),
                 SizedBox(
                   width: fieldWidth,
-                  child: _detailField(
-                    'Gender',
-                    _category(member['member_category']),
-                  ),
+                  child: _detailField('Gender', _gender(member['gender'])),
                 ),
                 SizedBox(
                   width: fieldWidth,
@@ -231,6 +224,13 @@ class _MembersPageState extends State<MembersPage> {
                 SizedBox(
                   width: fieldWidth,
                   child: _detailField('Residence', member['residence']),
+                ),
+                SizedBox(
+                  width: fieldWidth,
+                  child: _detailField(
+                    'Attendance category',
+                    _category(member['member_category']),
+                  ),
                 ),
               ],
             ),
@@ -329,9 +329,7 @@ class _MembersPageState extends State<MembersPage> {
 
   String _birthDate(dynamic value) {
     final date = DateTime.tryParse(value?.toString() ?? '');
-
     if (date == null) return 'Not added';
-
     const months = [
       'Jan',
       'Feb',
@@ -346,207 +344,448 @@ class _MembersPageState extends State<MembersPage> {
       'Nov',
       'Dec',
     ];
-
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
 
-  String _gender(dynamic value) {
-    switch (value?.toString().toLowerCase()) {
-      case 'male':
-        return 'Male';
-      case 'female':
-        return 'Female';
-      default:
-        return 'Not recorded';
-    }
-  }
+  String _gender(dynamic value) => switch (value?.toString().toLowerCase()) {
+    'male' => 'Male',
+    'female' => 'Female',
+    _ => 'Not recorded',
+  };
 
-  Widget _summaryField(String label, dynamic value) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(color: AppColors.mutedText, fontSize: 11),
+  Widget _summaryField(String label, dynamic value) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        style: const TextStyle(color: AppColors.mutedText, fontSize: 11),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        _text(value, 'Not added'),
+        style: const TextStyle(
+          color: AppColors.darkText,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          height: 1.5,
         ),
-        const SizedBox(height: 6),
-        Text(
-          _text(value, 'Not added'),
-          style: const TextStyle(
-            color: AppColors.darkText,
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            height: 1.5,
-          ),
+      ),
+    ],
+  );
+
+  Future<void> _openRegistration({Map<String, dynamic>? member}) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ManualMemberDialog(member: member),
+    );
+    if (saved != true || !mounted) return;
+    _page = 0;
+    _refresh();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          member == null
+              ? 'Church member registered.'
+              : 'Manual member updated.',
         ),
-      ],
+      ),
     );
   }
 
-  Widget _membersTable(List<Map<String, dynamic>> members) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Padding(
-          padding: EdgeInsets.only(bottom: 14),
-          child: Text(
-            'Select a member to view their full details.',
-            style: TextStyle(color: AppColors.mutedText, fontSize: 12),
-          ),
-        ),
-        for (final member in members)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: Material(
-              color: Colors.white,
-              clipBehavior: Clip.antiAlias,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-                side: const BorderSide(color: Color(0xFFE4EDF2)),
-              ),
-              child: ExpansionTile(
-                key: PageStorageKey('member-${member['id']}'),
-                tilePadding: const EdgeInsets.all(20),
-                childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                shape: const Border(),
-                collapsedShape: const Border(),
-                iconColor: AppColors.primaryBlue,
-                collapsedIconColor: AppColors.mutedText,
-                title: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final singleRow = constraints.maxWidth >= 1100;
-
-                    final columns = constraints.maxWidth >= 900
-                        ? 3
-                        : constraints.maxWidth >= 560
-                        ? 2
-                        : 1;
-
-                    final fieldWidth =
-                        (constraints.maxWidth - (columns - 1) * 24) / columns;
-
-                    final usableWidth = constraints.maxWidth - 80;
-
-                    final identityWidth = singleRow
-                        ? usableWidth * 0.24
-                        : fieldWidth;
-                    final phoneWidth = singleRow
-                        ? usableWidth * 0.16
-                        : fieldWidth;
-                    final maritalWidth = singleRow
-                        ? usableWidth * 0.13
-                        : fieldWidth;
-                    final dayWidth = singleRow
-                        ? usableWidth * 0.12
-                        : fieldWidth;
-                    final genderWidth = singleRow
-                        ? usableWidth * 0.10
-                        : fieldWidth;
-                    final addressWidth = singleRow
-                        ? usableWidth * 0.25
-                        : fieldWidth;
-
-                    final name = _text(member['full_name'], 'Church member');
-
-                    final avatarUrl = member['avatar_url'] as String?;
-
-                    return Wrap(
-                      spacing: singleRow ? 16 : 24,
-                      runSpacing: 20,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        SizedBox(
-                          width: identityWidth,
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 25,
-                                backgroundColor: const Color(0xFFEAF6FB),
-                                foregroundImage: avatarUrl == null
-                                    ? null
-                                    : NetworkImage(avatarUrl),
-                                onForegroundImageError: avatarUrl == null
-                                    ? null
-                                    : (error, stackTrace) {},
-                                child: Text(
-                                  _initials(name),
-                                  style: const TextStyle(
-                                    color: AppColors.primaryBlue,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      name,
-                                      style: const TextStyle(
-                                        color: AppColors.darkText,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w700,
-                                        height: 1.4,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 5),
-                                    Text(
-                                      _text(
-                                        member['branch_name'],
-                                        'Branch not selected',
-                                      ),
-                                      style: const TextStyle(
-                                        color: AppColors.mutedText,
-                                        fontSize: 12,
-                                        height: 1.4,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        SizedBox(
-                          width: phoneWidth,
-                          child: _summaryField('Phone', member['phone']),
-                        ),
-                        SizedBox(
-                          width: maritalWidth,
-                          child: _summaryField(
-                            'Marital status',
-                            member['marital_status'],
-                          ),
-                        ),
-                        SizedBox(
-                          width: dayWidth,
-                          child: _summaryField('Day born', member['day_born']),
-                        ),
-                        SizedBox(
-                          width: genderWidth,
-                          child: _summaryField(
-                            'Gender',
-                            _gender(member['member_category']),
-                          ),
-                        ),
-                        SizedBox(
-                          width: addressWidth,
-                          child: _summaryField('Address', member['residence']),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                children: [_memberDetails(member)],
+  Future<void> _linkAccount(Map<String, dynamic> member) async {
+    try {
+      final preview = await ManualMemberService.previewLink(
+        member['id'] as String,
+      );
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Link verified app account?'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Text(
+                'Confirm these records belong to the same person.\n\n'
+                'Manual record: ${preview['manual_name']}\nPhone: ${preview['manual_phone']}\n\n'
+                'App account: ${preview['app_name'] ?? 'Name not added'}\nPhone: ${preview['app_phone'] ?? 'Not added'}\n'
+                'Verified email: ${preview['email']}\n\n'
+                'Manual personal details will be copied to the app profile. Existing groups and family contacts '
+                'will be combined. An existing app picture is kept; otherwise the manual picture is transferred. '
+                'Login credentials and management permissions are unchanged.',
               ),
             ),
           ),
-      ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Link account'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      await ManualMemberService.linkAccount(
+        member['id'] as String,
+        preview['profile_id'] as String,
+        preview['manual_updated_at'] as String,
+      );
+      await R2MediaService.cleanupUnusedImages();
+      if (!mounted) return;
+      _page = 0;
+      _refresh();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('App account linked.')));
+    } on PostgrestException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not link the app account.')),
+      );
+    }
+  }
+
+  Future<void> _choosePrintLayout() async {
+    var layout = MemberPrintLayout.fullTable;
+    final search = _search;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Print members'),
+          content: SizedBox(
+            width: 510,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  search.isEmpty
+                      ? 'Print all members you have access to.'
+                      : 'Print every member matching: "$search".',
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Includes all results pages, personal details, church groups and family contacts.',
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<MemberPrintLayout>(
+                  initialValue: layout,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Print layout'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: MemberPrintLayout.fullTable,
+                      child: Text('Full table - A3 landscape'),
+                    ),
+                    DropdownMenuItem(
+                      value: MemberPrintLayout.readable,
+                      child: Text('Readable tables - A4 landscape'),
+                    ),
+                  ],
+                  onChanged: (value) => update(() => layout = value!),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'A4 separates contact, personal and family information into tables '
+                  'with matching member numbers. You can save either layout as PDF.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                // Open the browser window during this button's user gesture.
+                _printMembers(layout, search);
+              },
+              icon: const Icon(Icons.print_outlined),
+              label: const Text('Open print view'),
+            ),
+          ],
+        ),
+      ),
     );
   }
+
+  Future<void> _printMembers(MemberPrintLayout layout, String search) async {
+    if (_printingMembers || !mounted) return;
+    MemberPrintWindow? printWindow;
+    setState(() => _printingMembers = true);
+    try {
+      printWindow = openMemberPrintWindow();
+      if (printWindow == null) {
+        throw StateError(
+          'Allow browser pop-ups for this app, then try Print members again.',
+        );
+      }
+      final handle = printWindow;
+      final members = await MemberPrintService.loadAll(
+        search,
+        progress: handle.progress,
+        cancelled: () => !mounted || handle.isClosed,
+      );
+      if (handle.isClosed) return;
+      if (!mounted) {
+        handle.error(
+          'The Members page was closed. Please open it and try again.',
+        );
+        return;
+      }
+      if (members.isEmpty) throw StateError('No members match this search.');
+      handle.render(
+        buildMemberPrintReport(members, search: search, layout: layout),
+      );
+    } catch (error) {
+      final message = error is StateError
+          ? error.message.toString()
+          : 'Could not prepare the member report. Please try again.';
+      try {
+        printWindow?.error(message);
+      } catch (_) {
+        /* Window was closed or navigated away. */
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } finally {
+      if (mounted) setState(() => _printingMembers = false);
+    }
+  }
+
+  bool _sharingForm = false;
+  Future<void> _registrationForm(BuildContext buttonContext) async {
+    if (_sharingForm) return;
+    _sharingForm = true;
+    final box = buttonContext.findRenderObject() as RenderBox?;
+    final origin = box == null
+        ? null
+        : box.localToGlobal(Offset.zero) & box.size;
+    try {
+      final data = await rootBundle.load(
+        'assets/forms/miracle-manna-member-registration.pdf',
+      );
+      if (!mounted) return;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+              mimeType: 'application/pdf',
+            ),
+          ],
+          fileNameOverrides: ['miracle-manna-member-registration.pdf'],
+          sharePositionOrigin: origin,
+          downloadFallbackEnabled: true,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not open the registration form. Check assets/forms/ and pubspec.yaml.',
+          ),
+        ),
+      );
+    } finally {
+      _sharingForm = false;
+    }
+  }
+
+  Widget _membersTable(List<Map<String, dynamic>> members) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Padding(
+        padding: EdgeInsets.only(bottom: 14),
+        child: Text(
+          'Select a member to view their full details.',
+          style: TextStyle(color: AppColors.mutedText, fontSize: 12),
+        ),
+      ),
+      for (final member in members)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Material(
+            color: Colors.white,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: const BorderSide(color: Color(0xFFE4EDF2)),
+            ),
+            child: ExpansionTile(
+              key: PageStorageKey(
+                'member-${member['record_source']}-${member['id']}',
+              ),
+              tilePadding: const EdgeInsets.all(20),
+              childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              iconColor: AppColors.primaryBlue,
+              collapsedIconColor: AppColors.mutedText,
+              title: LayoutBuilder(
+                builder: (context, constraints) {
+                  final singleRow = constraints.maxWidth >= 1100;
+                  final columns = constraints.maxWidth >= 900
+                      ? 3
+                      : constraints.maxWidth >= 560
+                      ? 2
+                      : 1;
+                  final fieldWidth =
+                      (constraints.maxWidth - (columns - 1) * 24) / columns;
+                  final usableWidth = constraints.maxWidth - 80;
+                  final widths = [0.24, 0.16, 0.13, 0.12, 0.10, 0.25]
+                      .map(
+                        (fraction) =>
+                            singleRow ? usableWidth * fraction : fieldWidth,
+                      )
+                      .toList();
+                  final name = _text(member['full_name'], 'Church member');
+                  final avatarUrl = member['avatar_url'] as String?;
+                  return Wrap(
+                    spacing: singleRow ? 16 : 24,
+                    runSpacing: 20,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: widths[0],
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 25,
+                              backgroundColor: const Color(0xFFEAF6FB),
+                              foregroundImage: avatarUrl == null
+                                  ? null
+                                  : NetworkImage(avatarUrl),
+                              onForegroundImageError: avatarUrl == null
+                                  ? null
+                                  : (error, stack) {},
+                              child: Text(
+                                _initials(name),
+                                style: const TextStyle(
+                                  color: AppColors.primaryBlue,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    name,
+                                    style: const TextStyle(
+                                      color: AppColors.darkText,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    _text(
+                                      member['branch_name'],
+                                      'Branch not selected',
+                                    ),
+                                    style: const TextStyle(
+                                      color: AppColors.mutedText,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  if (member['record_source'] == 'manual')
+                                    const Text(
+                                      'Manual record',
+                                      style: TextStyle(
+                                        color: AppColors.primaryBlue,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        width: widths[1],
+                        child: _summaryField('Phone', member['phone']),
+                      ),
+                      SizedBox(
+                        width: widths[2],
+                        child: _summaryField(
+                          'Marital status',
+                          member['marital_status'],
+                        ),
+                      ),
+                      SizedBox(
+                        width: widths[3],
+                        child: _summaryField('Day born', member['day_born']),
+                      ),
+                      SizedBox(
+                        width: widths[4],
+                        child: _summaryField(
+                          'Gender',
+                          _gender(member['gender']),
+                        ),
+                      ),
+                      SizedBox(
+                        width: widths[5],
+                        child: _summaryField('Address', member['residence']),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              children: [
+                if (member['record_source'] == 'manual') ...[
+                  const Text(
+                    'Manual church record. No app login is created by this registration.',
+                  ),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => _openRegistration(member: member),
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Edit member'),
+                      ),
+                      if ((member['email'] as String? ?? '').isNotEmpty)
+                        TextButton.icon(
+                          onPressed: () => _linkAccount(member),
+                          icon: const Icon(Icons.link),
+                          label: const Text('Link verified app account'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                _memberDetails(member),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -568,14 +807,55 @@ class _MembersPageState extends State<MembersPage> {
             return ListView(
               padding: EdgeInsets.all(padding),
               children: [
-                const Text(
-                  'Your church community',
-                  style: TextStyle(
-                    color: AppColors.darkText,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.6,
-                  ),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      'Your church community',
+                      style: TextStyle(
+                        color: AppColors.darkText,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.6,
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        Builder(
+                          builder: (buttonContext) => OutlinedButton.icon(
+                            onPressed: () => _registrationForm(buttonContext),
+                            icon: const Icon(Icons.file_download),
+                            label: const Text('Registration form'),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed:
+                              loading ||
+                                  snapshot.hasError ||
+                                  members.isEmpty ||
+                                  _printingMembers
+                              ? null
+                              : _choosePrintLayout,
+                          icon: const Icon(Icons.print_outlined),
+                          label: Text(
+                            _printingMembers
+                                ? 'Preparing report…'
+                                : 'Print members',
+                          ),
+                        ),
+                        FilledButton.icon(
+                          onPressed: () => _openRegistration(),
+                          icon: const Icon(Icons.person_add_outlined),
+                          label: const Text('Add member'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 const Text(
@@ -588,10 +868,12 @@ class _MembersPageState extends State<MembersPage> {
                     Expanded(
                       child: TextField(
                         controller: _searchController,
+                        maxLength: 100,
                         textInputAction: TextInputAction.search,
                         onSubmitted: (_) => _applySearch(),
                         decoration: InputDecoration(
                           hintText: 'Search members',
+                          counterText: '',
                           prefixIcon: const Icon(Icons.search_rounded),
                           suffixIcon: IconButton(
                             tooltip: 'Clear search',

@@ -7,7 +7,7 @@ import '../../../communications/presentation/pages/announcements_page.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../profile/data/profile_completion_service.dart';
-import '../../../profile/data/avatar_service.dart';
+import '../../../../core/services/avatar_service.dart';
 
 import '../../../../shared/widgets/announcement_preview_grid.dart';
 import '../../../../shared/widgets/upcoming_events_preview.dart';
@@ -317,7 +317,7 @@ class _HomePageState extends State<HomePage> {
 
               const SizedBox(height: 30),
               _SectionHeader(
-                title: 'Teachings & Preachings',
+                title: 'Sermons & Teachings',
                 actionLabel: 'See all',
                 onActionPressed: () {
                   Navigator.of(context).push(

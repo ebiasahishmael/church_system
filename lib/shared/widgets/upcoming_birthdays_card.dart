@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
+import 'package:miracle_manna/core/services/avatar_service.dart';
 
 class UpcomingBirthdaysCard extends StatefulWidget {
   const UpcomingBirthdaysCard({super.key});
@@ -89,19 +90,9 @@ class _UpcomingBirthdaysCardState extends State<UpcomingBirthdaysCard>
       final birthdays = await Future.wait(
         rows.map((row) async {
           final item = Map<String, dynamic>.from(row);
-          final path = item['avatar_path'] as String?;
-
-          item['avatar_url'] = null;
-
-          if (path != null && path.trim().isNotEmpty) {
-            try {
-              item['avatar_url'] = await client.storage
-                  .from('avatars')
-                  .createSignedUrl(path, 3600);
-            } catch (_) {
-              // Initials remain available if the photo fails.
-            }
-          }
+          item['avatar_url'] = await AvatarService.getAvatarUrl(
+            item['avatar_path'] as String?,
+          );
 
           return item;
         }),

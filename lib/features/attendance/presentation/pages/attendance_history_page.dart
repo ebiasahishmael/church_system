@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -12,8 +13,14 @@ class AttendanceHistoryPage extends StatefulWidget {
   State<AttendanceHistoryPage> createState() => _AttendanceHistoryPageState();
 }
 
-class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
+class _AttendanceHistoryPageState extends State<AttendanceHistoryPage>
+    with WidgetsBindingObserver {
   late Future<List<Map<String, dynamic>>> _historyFuture;
+  Timer? _refreshTimer;
+  bool _foreground = true;
+  bool _loading = true;
+  bool _searchOpen = false;
+  int _loadVersion = 0;
 
   static const _months = [
     'Jan',
@@ -33,7 +40,54 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   @override
   void initState() {
     super.initState();
-    _historyFuture = _loadHistory();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+    _historyFuture = _loadTracked();
+    _startAutoRefresh();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadTracked() async {
+    final version = ++_loadVersion;
+    _loading = true;
+    try {
+      return await _loadHistory().timeout(const Duration(seconds: 15));
+    } finally {
+      if (mounted && version == _loadVersion) setState(() => _loading = false);
+    }
+  }
+
+  void _startAutoRefresh() {
+    _refreshTimer?.cancel();
+    if (!_foreground) return;
+    _refreshTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _refreshAutomatically(),
+    );
+  }
+
+  void _refreshAutomatically() {
+    if (!mounted || !_foreground || _loading || _searchOpen) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    unawaited(_refresh());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      _startAutoRefresh();
+      _refreshAutomatically();
+    } else {
+      _refreshTimer?.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _refreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<List<Map<String, dynamic>>> _loadHistory() async {
@@ -59,7 +113,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   }
 
   Future<void> _refresh() async {
-    final future = _loadHistory();
+    final future = _loadTracked();
 
     setState(() {
       _historyFuture = future;
@@ -227,60 +281,68 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
   }
 
   Future<void> _openSearch() async {
-    await showMemberSearch(
-      context,
-      hint: 'Search attendance',
-      loadItems: () async {
-        final records = await _historyFuture;
+    _searchOpen = true;
+    try {
+      await showMemberSearch(
+        context,
+        hint: 'Search attendance',
+        loadItems: () async {
+          final records = await _historyFuture;
 
-        return records.map((record) {
-          final branch = record['branches'];
-          final service = record['service_sessions'];
+          return records.map((record) {
+            final branch = record['branches'];
+            final service = record['service_sessions'];
 
-          final branchName = branch is Map
-              ? branch['name'] as String? ?? 'Church branch'
-              : 'Church branch';
+            final branchName = branch is Map
+                ? branch['name'] as String? ?? 'Church branch'
+                : 'Church branch';
 
-          final title = service is Map
-              ? service['title'] as String? ?? 'Church service'
-              : 'Church service';
+            final title = service is Map
+                ? service['title'] as String? ?? 'Church service'
+                : 'Church service';
 
-          final serviceDate = service is Map
-              ? _parseDate(service['starts_at'] as String?)
-              : null;
+            final serviceDate = service is Map
+                ? _parseDate(service['starts_at'] as String?)
+                : null;
 
-          final checkedIn = _parseDate(record['checked_in_at'] as String?);
+            final checkedIn = _parseDate(record['checked_in_at'] as String?);
 
-          return MemberSearchItem(
-            title: title,
-            subtitle:
-                '$branchName\n'
-                'Checked in · ${_dateLabel(checkedIn)} · '
-                '${_timeLabel(checkedIn)}',
-            keywords: [
-              if (serviceDate != null) memberSearchDate(serviceDate),
-              if (checkedIn != null) memberSearchDate(checkedIn),
-            ].join(' '),
-            onSelected: () {
-              showModalBottomSheet<void>(
-                context: context,
-                showDragHandle: true,
-                isScrollControlled: true,
-                useSafeArea: true,
-                backgroundColor: const Color(0xFFF5F9FC),
-                constraints: const BoxConstraints(maxWidth: 640),
-                builder: (_) {
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-                    child: _historyCard(record),
-                  );
-                },
-              );
-            },
-          );
-        }).toList();
-      },
-    );
+            return MemberSearchItem(
+              title: title,
+              subtitle:
+                  '$branchName\n'
+                  'Checked in · ${_dateLabel(checkedIn)} · '
+                  '${_timeLabel(checkedIn)}',
+              keywords: [
+                if (serviceDate != null) memberSearchDate(serviceDate),
+                if (checkedIn != null) memberSearchDate(checkedIn),
+              ].join(' '),
+              onSelected: () {
+                showModalBottomSheet<void>(
+                  context: context,
+                  showDragHandle: true,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  backgroundColor: const Color(0xFFF5F9FC),
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  builder: (_) {
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                      child: _historyCard(record),
+                    );
+                  },
+                );
+              },
+            );
+          }).toList();
+        },
+      );
+    } finally {
+      if (mounted) {
+        _searchOpen = false;
+        _refreshAutomatically();
+      }
+    }
   }
 
   @override
@@ -298,11 +360,6 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         scrolledUnderElevation: 0,
         actions: [
           IconButton(
-            onPressed: () => _refresh(),
-            tooltip: 'Refresh attendance',
-            icon: const Icon(Icons.refresh),
-          ),
-          IconButton(
             tooltip: 'Search attendance',
             onPressed: _openSearch,
             icon: const Icon(Icons.search_rounded),
@@ -314,7 +371,8 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
         child: FutureBuilder<List<Map<String, dynamic>>>(
           future: _historyFuture,
           builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
+            final updating = snapshot.connectionState != ConnectionState.done;
+            if (updating && !snapshot.hasData) {
               return const Center(child: CircularProgressIndicator());
             }
 
@@ -326,7 +384,7 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Text(
-                        'We could not load your attendance history.',
+                        'We could not load your attendance history. Retrying automatically.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: AppColors.mutedText,
@@ -366,6 +424,11 @@ class _AttendanceHistoryPageState extends State<AttendanceHistoryPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (updating)
+                            const Padding(
+                              padding: EdgeInsets.only(bottom: 12),
+                              child: LinearProgressIndicator(),
+                            ),
                           const Text(
                             'Your attendance journey',
                             style: TextStyle(

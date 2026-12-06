@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -6,15 +7,16 @@ import '../../../../shared/widgets/member_page_background.dart';
 import '../../../../shared/widgets/member_search.dart';
 
 class EventsPage extends StatefulWidget {
-  const EventsPage({super.key, this.initialDate});
+  const EventsPage({super.key, this.initialDate, this.isActive = true});
 
   final DateTime? initialDate;
+  final bool isActive;
 
   @override
   State<EventsPage> createState() => _EventsPageState();
 }
 
-class _EventsPageState extends State<EventsPage> {
+class _EventsPageState extends State<EventsPage> with WidgetsBindingObserver {
   late DateTime selectedDate;
   late DateTime displayedMonth;
 
@@ -22,10 +24,19 @@ class _EventsPageState extends State<EventsPage> {
   bool _isLoading = false;
   String? _loadError;
   int _requestId = 0;
+  Timer? _refreshTimer;
+  bool _foreground = true;
+  bool _searchOpen = false;
+  bool _backgroundRefresh = false;
+  String? _loadedMonth;
+  String get _monthKey => '${displayedMonth.year}-${displayedMonth.month}';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
 
     final date = widget.initialDate ?? DateTime.now().toUtc();
 
@@ -33,6 +44,56 @@ class _EventsPageState extends State<EventsPage> {
     displayedMonth = DateTime(date.year, date.month);
 
     _loadServices();
+    _startAutoRefresh();
+  }
+
+  void _startAutoRefresh() {
+    _refreshTimer?.cancel();
+    if (!_foreground) return;
+    _refreshTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => _refreshAutomatically(),
+    );
+  }
+
+  void _refreshAutomatically() {
+    if (!mounted ||
+        !_foreground ||
+        !widget.isActive ||
+        _isLoading ||
+        _searchOpen) {
+      return;
+    }
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    unawaited(_loadServices(silent: true));
+  }
+
+  @override
+  void didUpdateWidget(covariant EventsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive && widget.isActive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refreshAutomatically();
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) {
+      _startAutoRefresh();
+      _refreshAutomatically();
+    } else {
+      _refreshTimer?.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _refreshTimer?.cancel();
+    super.dispose();
   }
 
   String _time(DateTime date) {
@@ -42,14 +103,15 @@ class _EventsPageState extends State<EventsPage> {
     return '$hour:$minute';
   }
 
-  Future<void> _loadServices() async {
+  Future<void> _loadServices({bool silent = false}) async {
     final requestId = ++_requestId;
     final month = displayedMonth;
 
     setState(() {
       _isLoading = true;
       _loadError = null;
-      eventsByDate = {};
+      _backgroundRefresh = silent && _loadedMonth == _monthKey;
+      if (!_backgroundRefresh) eventsByDate = {};
     });
 
     try {
@@ -61,7 +123,8 @@ class _EventsPageState extends State<EventsPage> {
           .select('title, starts_at, ends_at, branches(name)')
           .gte('starts_at', start.toIso8601String())
           .lt('starts_at', end.toIso8601String())
-          .order('starts_at');
+          .order('starts_at')
+          .timeout(const Duration(seconds: 15));
 
       final loaded = <String, List<ChurchEvent>>{};
 
@@ -93,12 +156,13 @@ class _EventsPageState extends State<EventsPage> {
 
       setState(() {
         eventsByDate = loaded;
+        _loadedMonth = '${month.year}-${month.month}';
       });
     } catch (_) {
       if (!mounted || requestId != _requestId) return;
 
       setState(() {
-        _loadError = 'Could not load the calendar. Tap refresh to retry.';
+        _loadError = 'Could not update the calendar. Retrying automatically.';
       });
     } finally {
       if (mounted && requestId == _requestId) {
@@ -151,35 +215,43 @@ class _EventsPageState extends State<EventsPage> {
   }
 
   Future<void> _openSearch() async {
-    await showMemberSearch(
-      context,
-      hint: 'Search events or dates',
-      onDateSelected: _jumpToDate,
-      loadItems: () async {
-        final rows = await Supabase.instance.client
-            .from('service_sessions')
-            .select('title, starts_at, ends_at, branches(name)')
-            .order('starts_at');
+    _searchOpen = true;
+    try {
+      await showMemberSearch(
+        context,
+        hint: 'Search events or dates',
+        onDateSelected: _jumpToDate,
+        loadItems: () async {
+          final rows = await Supabase.instance.client
+              .from('service_sessions')
+              .select('title, starts_at, ends_at, branches(name)')
+              .order('starts_at');
 
-        return rows.map((row) {
-          final start = DateTime.parse(row['starts_at'] as String).toUtc();
-          final end = DateTime.parse(row['ends_at'] as String).toUtc();
-          final branch = row['branches'];
-          final branchName = branch is Map
-              ? branch['name'] as String? ?? 'Church branch'
-              : 'Church branch';
+          return rows.map((row) {
+            final start = DateTime.parse(row['starts_at'] as String).toUtc();
+            final end = DateTime.parse(row['ends_at'] as String).toUtc();
+            final branch = row['branches'];
+            final branchName = branch is Map
+                ? branch['name'] as String? ?? 'Church branch'
+                : 'Church branch';
 
-          return MemberSearchItem(
-            title: row['title'] as String? ?? 'Church service',
-            subtitle:
-                '${_formattedDate(start)} ${start.year}\n'
-                '${_time(start)}–${_time(end)} GMT · $branchName',
-            keywords: memberSearchDate(start),
-            onSelected: () => _jumpToDate(start),
-          );
-        }).toList();
-      },
-    );
+            return MemberSearchItem(
+              title: row['title'] as String? ?? 'Church service',
+              subtitle:
+                  '${_formattedDate(start)} ${start.year}\n'
+                  '${_time(start)}–${_time(end)} GMT · $branchName',
+              keywords: memberSearchDate(start),
+              onSelected: () => _jumpToDate(start),
+            );
+          }).toList();
+        },
+      );
+    } finally {
+      if (mounted) {
+        _searchOpen = false;
+        _refreshAutomatically();
+      }
+    }
   }
 
   @override
@@ -196,11 +268,6 @@ class _EventsPageState extends State<EventsPage> {
         elevation: 0,
         scrolledUnderElevation: 0,
         actions: [
-          IconButton(
-            tooltip: 'Refresh calendar',
-            onPressed: _isLoading ? null : _loadServices,
-            icon: const Icon(Icons.refresh_rounded),
-          ),
           IconButton(
             tooltip: 'Search events or dates',
             onPressed: _openSearch,
@@ -298,21 +365,40 @@ class _EventsPageState extends State<EventsPage> {
             ),
             const SizedBox(height: 14),
 
-            if (_isLoading)
+            if (_isLoading && !_backgroundRefresh)
               const Padding(
                 padding: EdgeInsets.all(24),
                 child: Center(child: CircularProgressIndicator()),
               )
-            else if (_loadError != null)
-              TextButton.icon(
+            else if (_loadError != null && _loadedMonth != _monthKey)
+              TextButton(
                 onPressed: _loadServices,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Could not load services. Retry'),
+                child: const Text(
+                  'Could not load services. Retrying automatically. Try again',
+                ),
               )
-            else if (selectedEvents.isEmpty)
-              const _NoEventsCard()
-            else
-              ...selectedEvents.map((event) => _EventCard(event: event)),
+            else ...[
+              if (_isLoading)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: LinearProgressIndicator(),
+                ),
+              if (_loadError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    _loadError!,
+                    style: const TextStyle(
+                      color: AppColors.mutedText,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              if (selectedEvents.isEmpty)
+                const _NoEventsCard()
+              else
+                ...selectedEvents.map((event) => _EventCard(event: event)),
+            ],
           ],
         ),
       ),

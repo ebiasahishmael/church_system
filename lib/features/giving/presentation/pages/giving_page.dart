@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../data/giving_service.dart';
+import '../widgets/transfer_details_tab.dart';
 import 'dart:async';
 import '../../../../shared/widgets/member_page_background.dart';
 import '../../../../shared/widgets/member_form_section.dart';
@@ -489,99 +489,15 @@ class _GivingPageState extends State<GivingPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _transferTab() {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _accountsFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        if (snapshot.hasError) {
-          return Center(
-            child: TextButton(
-              onPressed: () {
-                setState(() {
-                  _accountsFuture = GivingService.loadTransferAccounts();
-                });
-              },
-              child: const Text('Could not load transfer details. Retry'),
-            ),
-          );
-        }
-
-        final accounts = snapshot.data ?? [];
-
-        return ListView(
-          padding: _pagePadding,
-          children: [
-            const Text(
-              'Transfer directly',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Use the approved details for your branch. '
-              'Direct transfers require confirmation by the church.',
-              style: TextStyle(color: AppColors.mutedText),
-            ),
-            const SizedBox(height: 20),
-            if (accounts.isEmpty)
-              const Text(
-                'No payment details are available. Ensure your profile has '
-                'a branch selected, or contact the church.',
-              ),
-            ...accounts.map((account) {
-              final number = account['account_number'] as String;
-
-              return Card(
-                margin: const EdgeInsets.only(bottom: 16),
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        account['provider_name'] as String,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(account['account_name'] as String),
-                      const SizedBox(height: 6),
-                      SelectableText(
-                        number,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          color: AppColors.primaryBlue,
-                        ),
-                      ),
-                      if ((account['instructions'] as String? ?? '')
-                          .trim()
-                          .isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Text(account['instructions'] as String),
-                      ],
-                      TextButton.icon(
-                        onPressed: () async {
-                          await Clipboard.setData(ClipboardData(text: number));
-                          _message('Payment number copied.');
-                        },
-                        icon: const Icon(Icons.copy_outlined),
-                        label: const Text('Copy number'),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
-          ],
-        );
-      },
-    );
-  }
+  Widget _transferTab() => TransferDetailsTab(
+    accountsFuture: _accountsFuture,
+    padding: _pagePadding,
+    onRetry: () {
+      setState(() {
+        _accountsFuture = GivingService.loadTransferAccounts();
+      });
+    },
+  );
 
   Widget _historyTab() {
     return FutureBuilder<List<Map<String, dynamic>>>(
@@ -617,7 +533,7 @@ class _GivingPageState extends State<GivingPage> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Your latest 50 contributions. Test entries are labelled.',
+                'Your latest 15 contributions. Test entries are labelled.',
                 style: TextStyle(color: AppColors.mutedText),
               ),
               const SizedBox(height: 20),

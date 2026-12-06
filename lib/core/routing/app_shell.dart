@@ -25,7 +25,7 @@ class _AppShellState extends State<AppShell> {
       onOpenEvents: () => _onItemTapped(1),
       onOpenProfile: () => _onItemTapped(4),
     ),
-    const EventsPage(),
+    EventsPage(isActive: selectedIndex == 1),
     const GivingPage(),
     const AttendancePage(),
     const ProfilePage(),

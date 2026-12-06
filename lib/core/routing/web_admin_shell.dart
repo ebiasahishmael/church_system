@@ -1,4 +1,12 @@
+import '../../features/teachings/presentation/pages/admin_sermons_page.dart';
 import 'package:flutter/material.dart';
+import '../../features/reports/presentation/pages/reports_page.dart';
+import '../../features/assets/presentation/pages/admin_assets_page.dart';
+import '../../features/pastoral_care/presentation/pages/pastoral_care_page.dart';
+import '../../features/groups/presentation/pages/management_groups_page.dart';
+
+import '../../shared/widgets/admin_global_search_dialog.dart';
+import '../../features/finance/presentation/pages/admin_finance_page.dart';
 
 import '../../shared/widgets/dashbooard_auto_refresh.dart';
 
@@ -12,6 +20,7 @@ import '../../features/attendance/data/attendance_overview_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/members/presentation/pages/members_page.dart';
 import '../../shared/widgets/upcoming_birthdays_card.dart';
+import '../../features/branches/presentation/pages/admin_branches_page.dart';
 
 class WebAdminShell extends StatefulWidget {
   const WebAdminShell({super.key, required this.role});
@@ -31,6 +40,7 @@ class _WebAdminShellState extends State<WebAdminShell> {
     _AdminNavigationItem('Attendance', Icons.fact_check_outlined),
     _AdminNavigationItem('Service sessions', Icons.schedule_outlined),
     _AdminNavigationItem('Communication', Icons.campaign_outlined),
+    _AdminNavigationItem('Sermons', Icons.video_library_outlined),
     _AdminNavigationItem(
       'Giving & Finance',
       Icons.account_balance_wallet_outlined,
@@ -56,6 +66,7 @@ class _WebAdminShellState extends State<WebAdminShell> {
           'Attendance',
           'Service sessions',
           'Communication',
+          'Sermons',
           'Ministries & Groups',
           'Assets',
         });
@@ -67,13 +78,19 @@ class _WebAdminShellState extends State<WebAdminShell> {
           'Attendance',
           'Service sessions',
           'Communication',
+          'Sermons',
           'Ministries & Groups',
           'Pastoral Care',
         });
         break;
 
       case 'attendance_officer':
-        allowed.addAll({'Attendance', 'Service sessions', 'Communication'});
+        allowed.addAll({
+          'Attendance',
+          'Service sessions',
+          'Communication',
+          'Sermons',
+        });
         break;
 
       case 'finance_officer':
@@ -81,13 +98,37 @@ class _WebAdminShellState extends State<WebAdminShell> {
         break;
 
       case 'communications_officer':
-        allowed.add('Communication');
+        allowed.addAll({'Communication', 'Sermons'});
         break;
+    }
+
+    if (const {
+      'admin',
+      'branch_admin',
+      'pastor',
+      'attendance_officer',
+      'finance_officer',
+    }.contains(widget.role)) {
+      allowed.add('Reports');
     }
 
     return _allNavigationItems
         .where((item) => allowed.contains(item.label))
         .toList();
+  }
+
+  Future<void> _openGlobalSearch() async {
+    final section = await showDialog<String>(
+      context: context,
+      builder: (_) => AdminGlobalSearchDialog(
+        sections: navigationItems.map((item) => item.label).toList(),
+      ),
+    );
+    if (!mounted || section == null) return;
+    // Recheck the current menu in case permissions changed during search.
+    final index = navigationItems.indexWhere((item) => item.label == section);
+    if (index < 0) return;
+    setState(() => selectedIndex = index);
   }
 
   @override
@@ -124,7 +165,11 @@ class _WebAdminShellState extends State<WebAdminShell> {
       color: AppColors.background,
       child: Column(
         children: [
-          _AdminTopBar(title: selectedItem.label, showMenuButton: !isWide),
+          _AdminTopBar(
+            title: selectedItem.label,
+            showMenuButton: !isWide,
+            onSearch: _openGlobalSearch,
+          ),
           Expanded(
             child: switch (selectedItem.label) {
               'Dashboard' => _DashboardContent(
@@ -132,9 +177,16 @@ class _WebAdminShellState extends State<WebAdminShell> {
                 role: widget.role,
               ),
               'Members' => const MembersPage(),
+              'Branches' => const AdminBranchesPage(),
               'Attendance' => const AdminAttendancePage(),
               'Service sessions' => const ServiceSessionsPage(),
               'Communication' => const AdminAnnouncementsPage(),
+              'Sermons' => const AdminSermonsPage(),
+              'Giving & Finance' => const AdminFinancePage(),
+              'Ministries & Groups' => const ManagementGroupsPage(),
+              'Pastoral Care' => const PastoralCarePage(),
+              'Assets' => const AdminAssetsPage(),
+              'Reports' => const ReportsPage(),
               'Settings' => const StaffAccessPage(),
               _ => _ManagementPlaceholder(
                 title: selectedItem.label,
@@ -312,10 +364,15 @@ class _AdminSidebar extends StatelessWidget {
 }
 
 class _AdminTopBar extends StatelessWidget {
-  const _AdminTopBar({required this.title, required this.showMenuButton});
+  const _AdminTopBar({
+    required this.title,
+    required this.showMenuButton,
+    required this.onSearch,
+  });
 
   final String title;
   final bool showMenuButton;
+  final VoidCallback onSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -382,8 +439,48 @@ class _AdminTopBar extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 12),
+              if (constraints.maxWidth >= 800)
+                SizedBox(
+                  width: 280,
+                  height: 40,
+                  child: Material(
+                    color: const Color(0xFFF1F7FA),
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      onTap: onSearch,
+                      borderRadius: BorderRadius.circular(12),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.search,
+                              size: 19,
+                              color: AppColors.mutedText,
+                            ),
+                            SizedBox(width: 10),
+                            Text(
+                              'Search management…',
+                              style: TextStyle(
+                                color: AppColors.mutedText,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                IconButton(
+                  tooltip: 'Search management',
+                  onPressed: onSearch,
+                  icon: const Icon(Icons.search),
+                ),
               if (!compact) ...[
-                const SizedBox(width: 20),
+                const SizedBox(width: 12),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -685,7 +782,7 @@ class _DashboardMemberCount extends StatefulWidget {
 class _DashboardMemberCountState extends State<_DashboardMemberCount> {
   Future<int> _loadCount() async {
     final result = await Supabase.instance.client.rpc(
-      'get_dashboard_member_count',
+      'get_church_member_count',
     );
 
     if (result is num) return result.toInt();
@@ -702,8 +799,8 @@ class _DashboardMemberCountState extends State<_DashboardMemberCount> {
   @override
   Widget build(BuildContext context) {
     final scope = widget.role == 'super_admin'
-        ? 'Registered profiles across all branches'
-        : 'Registered profiles in your assigned branch';
+        ? 'Registered members across all branches'
+        : 'Registered members in your assigned branch';
 
     return DashboardAutoRefresh<int>(
       key: ValueKey(widget.role),
@@ -830,11 +927,11 @@ class _DashboardGivingCardState extends State<_DashboardGivingCard> {
             : 'Your assigned branch';
 
         final subtitle = loading
-            ? 'Loading confirmed giving…'
+            ? 'Loading giving…'
             : snapshot.hasError || data == null
             ? 'Could not load giving. Retrying automatically.'
             : '${_month(data.monthStart)} · $scope\n'
-                  'Confirmed live payments\n'
+                  'Confirmed payments\n'
                   'Test payments: ${_money(data.testPesewas)} '
                   '(excluded from total)';
 

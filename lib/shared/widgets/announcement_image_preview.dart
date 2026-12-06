@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/services/r2_media_service.dart';
 import '../../core/theme/app_colors.dart';
 
 class AnnouncementImagePreview extends StatefulWidget {
-  const AnnouncementImagePreview({super.key, required this.imagePath});
+  const AnnouncementImagePreview({
+    super.key,
+    required this.imagePath,
+    this.height = 180,
+  });
 
   final String imagePath;
+  final double height;
 
   @override
   State<AnnouncementImagePreview> createState() =>
@@ -14,49 +19,39 @@ class AnnouncementImagePreview extends StatefulWidget {
 }
 
 class _AnnouncementImagePreviewState extends State<AnnouncementImagePreview> {
-  late Future<String> _imageFuture;
+  late Future<String> _future;
 
   @override
   void initState() {
     super.initState();
-    _imageFuture = _resolveImage();
+    _future = R2MediaService.resolveImagePath(widget.imagePath);
   }
 
   @override
   void didUpdateWidget(covariant AnnouncementImagePreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-
     if (oldWidget.imagePath != widget.imagePath) {
-      _imageFuture = _resolveImage();
+      _future = R2MediaService.resolveImagePath(widget.imagePath);
     }
   }
 
-  Future<String> _resolveImage() async {
-    if (!widget.imagePath.startsWith('storage:')) {
-      return widget.imagePath;
-    }
-
-    return Supabase.instance.client.storage
-        .from('announcement-images')
-        .createSignedUrl(widget.imagePath.substring('storage:'.length), 3600);
+  void _retry() {
+    setState(() {
+      _future = R2MediaService.resolveImagePath(widget.imagePath);
+    });
   }
 
   Widget _unavailable() {
     return Container(
-      height: 180,
-      alignment: Alignment.center,
-      color: const Color(0xFFE4F4FB),
-      child: const Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.image_not_supported_outlined,
-            color: AppColors.primaryBlue,
-            size: 36,
-          ),
-          SizedBox(height: 8),
-          Text('Image preview unavailable'),
-        ],
+      height: widget.height,
+      width: double.infinity,
+      color: const Color(0xFFEAF6FB),
+      child: Center(
+        child: TextButton.icon(
+          onPressed: _retry,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Image unavailable. Retry'),
+        ),
       ),
     );
   }
@@ -66,30 +61,40 @@ class _AnnouncementImagePreviewState extends State<AnnouncementImagePreview> {
     return ClipRRect(
       borderRadius: BorderRadius.circular(14),
       child: FutureBuilder<String>(
-        future: _imageFuture,
+        future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const SizedBox(
-              height: 180,
-              child: Center(child: CircularProgressIndicator()),
+            return SizedBox(
+              height: widget.height,
+              child: const Center(child: CircularProgressIndicator()),
             );
           }
-
-          if (snapshot.hasError || snapshot.data == null) {
+          if (snapshot.hasError ||
+              !snapshot.hasData ||
+              snapshot.data!.isEmpty) {
             return _unavailable();
           }
-
           final path = snapshot.data!;
           final ImageProvider image = path.startsWith('https://')
               ? NetworkImage(path)
               : AssetImage(path);
-
           return Image(
             image: image,
-            height: 180,
+            height: widget.height,
             width: double.infinity,
-            fit: BoxFit.cover,
+            fit: BoxFit.contain,
             errorBuilder: (_, error, stackTrace) => _unavailable(),
+            loadingBuilder: (context, child, progress) {
+              if (progress == null) return child;
+              return SizedBox(
+                height: widget.height,
+                child: const Center(
+                  child: CircularProgressIndicator(
+                    color: AppColors.primaryBlue,
+                  ),
+                ),
+              );
+            },
           );
         },
       ),
